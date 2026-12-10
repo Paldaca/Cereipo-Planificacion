@@ -1,0 +1,158 @@
+# CI de la app (tarea 0.6, D-20): pruebas, lint, imagen en GitHub Container
+# Registry y aviso a Coolify. El servidor nunca compila.
+#
+# - En cada PR y push: pruebas del backend (con PostgreSQL y Redis reales) y
+#   lint + build del frontend.
+# - En push a dev o main, si todo pasó: imagen ghcr.io/<org>/<repo> con las
+#   etiquetas <sha corto>, <rama> y «pruebas» (dev) o «produccion» (main).
+# - Si existen los secretos COOLIFY_WEBHOOK_PRUEBAS y COOLIFY_TOKEN, un push
+#   a dev despliega en el entorno de pruebas (docs/servidor.md del Shell).
+# - El kit cereipo-sso vive en un repositorio privado: el secreto
+#   CEREIPO_KIT_TOKEN (token de solo lectura de Paldaca/Cereipo-Kit) se usa
+#   para instalarlo en las pruebas y entra a la imagen como build secret.
+
+name: CI
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (check y pruebas)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DJANGO_DEBUG: "false"
+      DJANGO_SECRET_KEY: ci-sin-secreto
+      # Rol propio sin superusuario ni BYPASSRLS: si no, RLS no se prueba (D-27).
+      DATABASE_URL: postgres://app:ci@127.0.0.1:5432/cereipo_ci
+      REDIS_URL: redis://127.0.0.1:6379/0
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Acceso al kit privado (cereipo-sso)
+        env:
+          TOKEN: ${{ secrets.CEREIPO_KIT_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Falta el secreto CEREIPO_KIT_TOKEN (token de solo lectura de Paldaca/Cereipo-Kit)."
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${TOKEN}@github.com/Paldaca/Cereipo-Kit".insteadOf "https://github.com/Paldaca/Cereipo-Kit"
+      - run: pip install -r ../requirements.txt -r ../requirements-dev.txt
+      - name: Rol de la app que respeta RLS (prueba de aislamiento, 2.7)
+        env:
+          PGPASSWORD: ci
+        run: psql -h 127.0.0.1 -U postgres -c "CREATE ROLE app LOGIN PASSWORD 'ci' CREATEDB"
+      - name: Contratos modulares (D-19)
+        run: lint-imports
+      - name: Configuración de Django
+        run: python manage.py check
+      - name: Sin migraciones pendientes de crear
+        run: python manage.py makemigrations --check --dry-run
+      - name: Pruebas
+        run: python manage.py test
+
+  frontend:
+    name: Frontend (lint y build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run build
+
+  imagen:
+    name: Imagen y despliegue
+    needs: [backend, frontend]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Nombre de la imagen en minúsculas
+        run: echo "IMAGEN=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGEN }}
+          tags: |
+            type=sha,prefix=,format=short
+            type=ref,event=branch
+            type=raw,value=pruebas,enable=${{ github.ref == 'refs/heads/dev' }}
+            type=raw,value=produccion,enable=${{ github.ref == 'refs/heads/main' }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: APP_VERSION=${{ github.ref_name }}-${{ github.sha }}
+          # El token del kit no queda en ninguna capa de la imagen (Dockerfile).
+          secrets: kit_token=${{ secrets.CEREIPO_KIT_TOKEN }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Desplegar en pruebas (Coolify)
+        if: github.ref == 'refs/heads/dev'
+        env:
+          WEBHOOK: ${{ secrets.COOLIFY_WEBHOOK_PRUEBAS }}
+          TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: |
+          if [ -z "$WEBHOOK" ] || [ -z "$TOKEN" ]; then
+            echo "Sin COOLIFY_WEBHOOK_PRUEBAS o COOLIFY_TOKEN: la imagen quedó publicada, despliega desde Coolify."
+            exit 0
+          fi
+          curl --fail --silent --show-error -H "Authorization: Bearer $TOKEN" "$WEBHOOK"

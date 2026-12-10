@@ -1,0 +1,34 @@
+[importlinter]
+root_packages =
+    fuente_documental
+    planificacion
+    control_avance
+
+[importlinter:contract:fuente_documental_independiente]
+name = fuente_documental no depende de otros módulos de dominio (D-19)
+type = forbidden
+source_modules =
+    fuente_documental
+forbidden_modules =
+    planificacion
+    control_avance
+
+[importlinter:contract:planificacion_sin_modelos_ajenos]
+name = planificacion no importa modelos de otros módulos (D-19)
+type = forbidden
+allow_indirect_imports = true
+source_modules =
+    planificacion
+forbidden_modules =
+    fuente_documental.models
+    control_avance.models
+
+[importlinter:contract:control_avance_sin_modelos_ajenos]
+name = control_avance no importa modelos de otros módulos (D-19)
+type = forbidden
+allow_indirect_imports = true
+source_modules =
+    control_avance
+forbidden_modules =
+    fuente_documental.models
+    planificacion.models

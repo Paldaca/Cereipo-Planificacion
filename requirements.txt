@@ -1,0 +1,12 @@
+Django>=6.1,<6.2
+djangorestframework>=3.16,<4
+dj-database-url>=3.0,<4
+psycopg[binary]>=3.2,<4
+redis>=5.2,<7
+python-dotenv>=1.0,<2
+gunicorn>=23,<24
+whitenoise>=6.9,<7
+openpyxl>=3.1,<4
+# Kit de integración (D-12): versión fijada, nunca una rama. En desarrollo,
+# junto al kit: pip install -e "../Cereipo Kit/python" (docs/AI_CONTEXT.md §4).
+cereipo-sso @ git+https://github.com/Paldaca/Cereipo-Kit.git@v0.5.0#subdirectory=python

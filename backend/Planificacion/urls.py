@@ -1,22 +1,35 @@
-"""
-URL configuration for Planificacion project.
-
-The `urlpatterns` list routes URLs to views. For more information please see:
-    https://docs.djangoproject.com/en/6.1/topics/http/urls/
-Examples:
-Function views
-    1. Add an import:  from my_app import views
-    2. Add a URL to urlpatterns:  path('', views.home, name='home')
-Class-based views
-    1. Add an import:  from other_app.views import Home
-    2. Add a URL to urlpatterns:  path('', Home.as_view(), name='home')
-Including another URLconf
-    1. Import the include() function: from django.urls import include, path
-    2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
-"""
-from django.contrib import admin
 from django.urls import path
 
+from . import views
+
 urlpatterns = [
-    path('admin/', admin.site.urls),
+    path("proyectos/<str:proyecto>/programacion/reglas/", views.reglas_proyecto, name="prog_reglas"),
+    path("proyectos/<str:proyecto>/programacion/versiones/", views.versiones_proyecto, name="prog_versiones"),
+    path(
+        "proyectos/<str:proyecto>/programacion/versiones/comparar/",
+        views.comparar_versiones_proyecto,
+        name="prog_versiones_comparar",
+    ),
+    path(
+        "proyectos/<str:proyecto>/programacion/versiones/<int:version_id>/publicar/",
+        views.publicar_version_proyecto,
+        name="prog_version_publicar",
+    ),
+    path("proyectos/<str:proyecto>/programacion/productos/", views.productos_linea_base, name="prog_productos"),
+    path(
+        "proyectos/<str:proyecto>/programacion/versiones/<int:version_id>/productos/",
+        views.guardar_productos_version,
+        name="prog_guardar_productos",
+    ),
+    path(
+        "proyectos/<str:proyecto>/programacion/versiones/<int:version_id>/plantilla-excel/",
+        views.descargar_plantilla_excel,
+        name="prog_plantilla_excel",
+    ),
+    path(
+        "proyectos/<str:proyecto>/programacion/versiones/<int:version_id>/importar-excel/",
+        views.subir_excel_linea_base,
+        name="prog_importar_excel",
+    ),
+    path("proyectos/<str:proyecto>/programacion/historial/", views.historial_programacion, name="prog_historial"),
 ]
