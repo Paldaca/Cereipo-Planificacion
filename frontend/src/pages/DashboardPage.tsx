@@ -243,26 +243,7 @@ export default function DashboardPage({
           </p>
         </div>
 
-        <div className="header-actions">
-          <button
-            type="button"
-            className="btn"
-            onClick={ejecutarSincronizacion}
-            disabled={sincronizando}
-          >
-            <IconRefresh size={15} />
-            {sincronizando ? 'Sincronizando feed…' : 'Sincronizar Control Doc.'}
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => setModalCorteAbierto(true)}
-          >
-            <IconShieldCheck size={15} />
-            Registrar corte (§9.1)
-          </button>
-        </div>
+        {/* Los botones de sincronización y corte viven ahora en el banner (línea del feed). */}
       </div>
 
       {/* Banner de Semáforo y Sincronización */}
@@ -303,6 +284,28 @@ export default function DashboardPage({
           >
             Ver detalle feed / D-24
           </button>
+
+          <span className="banner-acciones">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={ejecutarSincronizacion}
+              disabled={sincronizando}
+            >
+              <IconRefresh size={14} />
+              {sincronizando ? 'Sincronizando…' : 'Sincronizar'}
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              title="Registrar corte verificado (§9.1)"
+              onClick={() => setModalCorteAbierto(true)}
+            >
+              <IconShieldCheck size={14} />
+              Registrar corte
+            </button>
+          </span>
         </div>
       </section>
 

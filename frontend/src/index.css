@@ -398,6 +398,13 @@ code,
   color: var(--ink-900);
 }
 
+.banner-acciones {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
 .semaforo-banner {
   display: inline-flex;
   align-items: center;

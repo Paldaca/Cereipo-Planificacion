@@ -63,8 +63,9 @@ export default function App() {
   const contenedor = useMemo(contenedorActual, [])
 
   // Estado interactivo del prototipo F12 con números demo
-  const [rolDemo, setRolDemo] = useState<RolDemo>('planificador')
-  const [modoFuente, setModoFuente] = useState<ModoFuente>('mixto')
+  // (sin selectores en el topbar: valores fijos hasta la Etapa 4)
+  const [rolDemo] = useState<RolDemo>('planificador')
+  const [modoFuente] = useState<ModoFuente>('mixto')
   const [productos, setProductos] = useState<ProductoDemo[]>(PRODUCTOS_INICIALES)
   const [versiones, setVersiones] = useState<VersionLineaBaseDemo[]>(VERSIONES_INICIALES)
   const [reglas, setReglas] = useState<Record<string, ReglaAvanceDemo>>(REGLAS_INICIALES)
@@ -264,17 +265,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <NavegacionDemo
-        vistaActual={vista}
-        proyectoActual={proyectoActivo}
-        rolDemo={rolDemo}
-        modoFuente={modoFuente}
-        dentroDelShell={contenedor.dentro}
-        alNavegar={navegarVista}
-        alCambiarProyecto={cambiarProyecto}
-        alCambiarRol={setRolDemo}
-        alCambiarModo={setModoFuente}
-      />
+      <NavegacionDemo dentroDelShell={contenedor.dentro} />
 
       {vista === 'dashboard' && (
         <DashboardPage
