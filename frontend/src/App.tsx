@@ -71,7 +71,6 @@ export default function App() {
   const [reglas, setReglas] = useState<Record<string, ReglaAvanceDemo>>(REGLAS_INICIALES)
   const [estadosFeed, setEstadosFeed] = useState<EstadoFeedEntidad[]>(ESTADOS_FEED_INICIALES)
   const [cortes, setCortes] = useState<CorteVerificadoDemo[]>(CORTES_INICIALES)
-  const [ultimaSincronizacion, setUltimaSincronizacion] = useState('2026-12-10T08:42:16')
   const [codigoPreseleccionadoLB, setCodigoPreseleccionadoLB] = useState<string | null>(null)
   const [avisoToast, setAvisoToast] = useState<string | null>(null)
 
@@ -162,7 +161,6 @@ export default function App() {
     const mm = String(ahora.getMinutes()).padStart(2, '0')
     const ss = String(ahora.getSeconds()).padStart(2, '0')
     const iso = `2026-12-10T${hh}:${mm}:${ss}`
-    setUltimaSincronizacion(iso)
     setEstadosFeed((prev) =>
       prev.map((item) => ({
         ...item,
@@ -272,11 +270,9 @@ export default function App() {
           proyecto={proyectoInfo}
           productos={productosProyecto}
           versiones={versionesProyecto}
-          estadosFeed={estadosFeed}
           cortes={cortesProyecto}
           modoFuente={modoFuente}
           rolDemo={rolDemo}
-          ultimaSincronizacion={ultimaSincronizacion}
           alSincronizarDemo={sincronizarDemo}
           alRegistrarCorte={(corte) => {
             setCortes((prev) => [corte, ...prev])

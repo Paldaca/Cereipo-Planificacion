@@ -6,7 +6,6 @@ import {
   evaluarProducto,
   type CorteVerificadoDemo,
   type DisciplinaCodigo,
-  type EstadoFeedEntidad,
   type MetricaProducto,
   type ModoFuente,
   type NivelAtraso,
@@ -28,11 +27,9 @@ interface Props {
   proyecto: ProyectoDemoInfo
   productos: ProductoDemo[]
   versiones: VersionLineaBaseDemo[]
-  estadosFeed: EstadoFeedEntidad[]
   cortes: CorteVerificadoDemo[]
   modoFuente: ModoFuente
   rolDemo: RolDemo
-  ultimaSincronizacion: string
   alSincronizarDemo: () => void
   alRegistrarCorte: (corte: CorteVerificadoDemo) => void
   alIrALineaBase: (codigoProducto?: string) => void
@@ -60,11 +57,9 @@ export default function DashboardPage({
   proyecto,
   productos,
   versiones,
-  estadosFeed,
   cortes,
   modoFuente,
   rolDemo,
-  ultimaSincronizacion,
   alSincronizarDemo,
   alRegistrarCorte,
   alIrALineaBase,
@@ -80,6 +75,7 @@ export default function DashboardPage({
   const [modalCorteAbierto, setModalCorteAbierto] = useState(false)
   const [notaCorte, setNotaCorte] = useState('Corte semanal de avance físico ponderado.')
   const [sincronizando, setSincronizando] = useState(false)
+  const [ayudaAbierta, setAyudaAbierta] = useState(false)
 
   const versionVigente = useMemo(
     () =>
@@ -171,8 +167,6 @@ export default function DashboardPage({
     [metricasProyecto, productoSeleccionadoId],
   )
 
-  const ultimoCorte = cortes[0] ?? null
-
   function cambiarOrden(col: ColumnaOrden) {
     if (ordenColumna === col) {
       setOrdenAsc((prev) => !prev)
@@ -232,51 +226,53 @@ export default function DashboardPage({
 
   return (
     <main className="pagina">
-      {/* Cabecera */}
-      <div className="page-header">
-        <div>
-          <h1>Control de Avance · {proyecto.nombre}</h1>
-          <p className="page-subtitle">
-            Cliente: <strong>{proyecto.cliente}</strong> · Línea base vigente:{' '}
-            <strong>{versionVigente ? `${versionVigente.codigo} (${versionVigente.nombre})` : 'Sin versión publicada'}</strong>{' '}
-            · Corte evaluado al <span className="mono">{proyecto.fechaCorte}</span>
-          </p>
-        </div>
+      {/* Tarjeta del proyecto: título corto, ayuda (?) y semáforo con tooltip */}
+      <section className="tarjeta card-proyecto" aria-label="Resumen del proyecto">
+        <div className="card-proyecto-principal">
+          <h1 className="card-proyecto-titulo">
+            {proyecto.nombre.split('·')[0].trim()}
+          </h1>
 
-        {/* Los botones de sincronización y corte viven ahora en el banner (línea del feed). */}
-      </div>
+          <div className="ayuda-wrap">
+            <button
+              type="button"
+              className="ayuda-btn"
+              aria-label="Ver datos del proyecto"
+              aria-expanded={ayudaAbierta}
+              onClick={() => setAyudaAbierta((prev) => !prev)}
+            >
+              ?
+            </button>
+            {ayudaAbierta && (
+              <div className="tooltip-panel" role="tooltip">
+                <div>
+                  Cliente: <strong>{proyecto.cliente}</strong>
+                </div>
+                <div>
+                  Línea base vigente:{' '}
+                  <strong>
+                    {versionVigente
+                      ? `${versionVigente.codigo} (${versionVigente.nombre})`
+                      : 'Sin versión publicada'}
+                  </strong>
+                </div>
+                <div>
+                  Corte evaluado al: <strong className="mono">{proyecto.fechaCorte}</strong>
+                </div>
+              </div>
+            )}
+          </div>
 
-      {/* Banner de Semáforo y Sincronización */}
-      <section className="banner-corte" aria-label="Estado del proyecto y sincronización">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <span className={`semaforo-banner semaforo-${resumen.semaforo}`}>
+          <span
+            className={`semaforo-hover semaforo-${resumen.semaforo}`}
+            tabIndex={0}
+            data-tooltip={`${resumen.semaforoTexto} · Atrasados (1-14d): ${resumen.conteoNivel.atrasado} · Críticos (>14d): ${resumen.conteoNivel.critico}`}
+          >
             <span className="dot-estado" />
-            {resumen.semaforo === 'verde'
-              ? 'SEMÁFORO VERDE'
-              : resumen.semaforo === 'ambar'
-                ? 'SEMÁFORO ÁMBAR'
-                : 'SEMÁFORO ROJO'}
-          </span>
-          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-800)' }}>
-            {resumen.semaforoTexto}
           </span>
         </div>
 
-        <div className="banner-corte-meta">
-          <span>
-            Última sync feed: <strong className="mono">{ultimaSincronizacion.replace('T', ' ')}</strong>
-          </span>
-          <span>
-            Entidades: <strong>{estadosFeed.length}/3 activas</strong>
-          </span>
-          <span>
-            Último corte §9.1:{' '}
-            <strong>
-              {ultimoCorte
-                ? `${ultimoCorte.fechaCorte} (${ultimoCorte.avancePonderado.toFixed(1)}%)`
-                : 'Sin cortes registrados'}
-            </strong>
-          </span>
+        <div className="banner-acciones">
           <button
             type="button"
             className="btn btn-sm"
@@ -285,27 +281,25 @@ export default function DashboardPage({
             Ver detalle feed / D-24
           </button>
 
-          <span className="banner-acciones">
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={ejecutarSincronizacion}
-              disabled={sincronizando}
-            >
-              <IconRefresh size={14} />
-              {sincronizando ? 'Sincronizando…' : 'Sincronizar'}
-            </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={ejecutarSincronizacion}
+            disabled={sincronizando}
+          >
+            <IconRefresh size={14} />
+            {sincronizando ? 'Sincronizando…' : 'Sincronizar'}
+          </button>
 
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              title="Registrar corte verificado (§9.1)"
-              onClick={() => setModalCorteAbierto(true)}
-            >
-              <IconShieldCheck size={14} />
-              Registrar corte
-            </button>
-          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            title="Registrar corte verificado (§9.1)"
+            onClick={() => setModalCorteAbierto(true)}
+          >
+            <IconShieldCheck size={14} />
+            Registrar corte
+          </button>
         </div>
       </section>
 

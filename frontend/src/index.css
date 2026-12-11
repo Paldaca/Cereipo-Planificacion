@@ -441,6 +441,119 @@ code,
   flex: none;
 }
 
+/* ---------- Tarjeta del proyecto (cabecera del dashboard) ---------- */
+
+.card-proyecto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.card-proyecto-principal {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+}
+
+.card-proyecto-titulo {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ink-900);
+  margin: 0;
+}
+
+/* Botón «?» circular */
+.ayuda-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink-600);
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.ayuda-btn:hover,
+.ayuda-btn:focus-visible {
+  border-color: var(--accent-500);
+  color: var(--accent-500);
+}
+
+.ayuda-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+/* Tooltip del «?» (al presionar) */
+.tooltip-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  min-width: 260px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  box-shadow: var(--sombra-ctl, 0 6px 18px rgba(15, 23, 42, 0.12));
+  font-size: 12.5px;
+  color: var(--ink-600);
+  display: grid;
+  gap: 6px;
+}
+
+/* Semáforo compacto con tooltip al hover */
+.semaforo-hover {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: var(--r-pill);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: help;
+}
+
+.semaforo-hover::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  white-space: normal;
+  width: max-content;
+  max-width: 320px;
+  padding: 8px 11px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-600);
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: var(--sombra-ctl, 0 6px 18px rgba(15, 23, 42, 0.12));
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms ease;
+}
+
+.semaforo-hover:hover::after,
+.semaforo-hover:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+}
+
 /* ---------- KPIs ---------- */
 .kpi-grid {
   display: grid;
