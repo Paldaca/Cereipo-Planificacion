@@ -3,38 +3,112 @@ import { useCereipoEmbed } from '@cereipo/embed'
 
 import PanelAdministracion from './administracion/PanelAdministracion'
 import { proyectoDeRuta, rutaPanel } from './administracion/configuracion'
+import NavegacionDemo, { type VistaPlanificacion } from './components/NavegacionDemo'
+import {
+  CORTES_INICIALES,
+  ESTADOS_FEED_INICIALES,
+  PRODUCTOS_INICIALES,
+  PROYECTOS_DEMO,
+  REGLAS_INICIALES,
+  VERSIONES_INICIALES,
+  type CorteVerificadoDemo,
+  type EstadoFeedEntidad,
+  type HitoPlanificadoDemo,
+  type ModoFuente,
+  type ProductoDemo,
+  type ReglaAvanceDemo,
+  type RolDemo,
+  type VersionLineaBaseDemo,
+} from './datosDemo'
 import { contenedorActual, useEstadoApp } from './estadoApp'
-import FranjaEstado from './FranjaEstado'
-import TarjetaIdentidad from './TarjetaIdentidad'
+import DashboardPage from './pages/DashboardPage'
+import FuenteDocumentalPage from './pages/FuenteDocumentalPage'
+import LineaBasePage from './pages/LineaBasePage'
 
-// Rutas sin enrutador: la plantilla solo tiene dos pantallas. Una app que
-// crezca agrega React Router y conserva estas rutas.
+function parsearVista(pathname: string): {
+  vista: VistaPlanificacion
+  proyectoRuta: string | null
+} {
+  if (proyectoDeRuta(pathname) !== null) {
+    return { vista: 'administracion', proyectoRuta: proyectoDeRuta(pathname) || null }
+  }
+  const match = pathname.match(/^\/proyectos\/([^/]+)\/(dashboard|programacion|fuente-documental)\/?$/)
+  if (match) {
+    return {
+      vista: match[2] as VistaPlanificacion,
+      proyectoRuta: decodeURIComponent(match[1]),
+    }
+  }
+  return { vista: 'dashboard', proyectoRuta: null }
+}
+
+function construirRuta(vista: VistaPlanificacion, proyecto: string): string {
+  switch (vista) {
+    case 'administracion':
+      return rutaPanel(proyecto)
+    case 'programacion':
+      return `/proyectos/${encodeURIComponent(proyecto)}/programacion`
+    case 'fuente-documental':
+      return `/proyectos/${encodeURIComponent(proyecto)}/fuente-documental`
+    case 'dashboard':
+    default:
+      return `/proyectos/${encodeURIComponent(proyecto)}/dashboard`
+  }
+}
+
 export default function App() {
   const [ruta, setRuta] = useState(() => window.location.pathname)
   const [proyectoContexto, setProyectoContexto] = useState<string | null>(null)
   const { salud: carga, identidad } = useEstadoApp()
+  const contenedor = useMemo(contenedorActual, [])
+
+  // Estado interactivo del prototipo F12 con números demo
+  const [rolDemo, setRolDemo] = useState<RolDemo>('planificador')
+  const [modoFuente, setModoFuente] = useState<ModoFuente>('mixto')
+  const [productos, setProductos] = useState<ProductoDemo[]>(PRODUCTOS_INICIALES)
+  const [versiones, setVersiones] = useState<VersionLineaBaseDemo[]>(VERSIONES_INICIALES)
+  const [reglas, setReglas] = useState<Record<string, ReglaAvanceDemo>>(REGLAS_INICIALES)
+  const [estadosFeed, setEstadosFeed] = useState<EstadoFeedEntidad[]>(ESTADOS_FEED_INICIALES)
+  const [cortes, setCortes] = useState<CorteVerificadoDemo[]>(CORTES_INICIALES)
+  const [ultimaSincronizacion, setUltimaSincronizacion] = useState('2026-12-10T08:42:16')
+  const [codigoPreseleccionadoLB, setCodigoPreseleccionadoLB] = useState<string | null>(null)
+  const [avisoToast, setAvisoToast] = useState<string | null>(null)
+
+  const mostrarToast = useCallback((mensaje: string) => {
+    setAvisoToast(mensaje)
+  }, [])
 
   useEffect(() => {
-    const alVolver = () => setRuta(window.location.pathname)
-    window.addEventListener('popstate', alVolver)
-    return () => window.removeEventListener('popstate', alVolver)
+    if (!avisoToast) return
+    const t = setTimeout(() => setAvisoToast(null), 3500)
+    return () => clearTimeout(t)
+  }, [avisoToast])
+
+  useEffect(() => {
+    const alNavegarHistorial = () => setRuta(window.location.pathname)
+    window.addEventListener('popstate', alNavegarHistorial)
+    return () => window.removeEventListener('popstate', alNavegarHistorial)
   }, [])
 
-  const ir = useCallback((destino: string) => {
-    const limpia = destino.startsWith('/') ? destino : `/${destino}`
-    if (window.location.pathname !== limpia) {
-      window.history.pushState(null, '', limpia)
-    }
-    setRuta(limpia)
+  const ir = useCallback((nuevaRuta: string) => {
+    setRuta(nuevaRuta)
+    window.history.pushState(null, '', nuevaRuta)
   }, [])
 
-  const proyectoPanel = proyectoDeRuta(ruta)
-  const proyectoActivo =
-    (proyectoPanel || null) ??
-    proyectoContexto ??
-    (identidad.tipo === 'listo' ? identidad.yo.proyectos[0]?.codigo ?? null : null)
+  const { vista, proyectoRuta } = useMemo(() => parsearVista(ruta), [ruta])
 
-  const { notificarSesionVencida, notificarSinAcceso } = useCereipoEmbed({
+  const proyectoActivo = useMemo(() => {
+    const candidato =
+      proyectoRuta ??
+      proyectoContexto ??
+      (identidad.tipo === 'listo' ? identidad.yo.proyectos[0]?.codigo ?? null : null) ??
+      PROYECTOS_DEMO[0].codigo
+    return PROYECTOS_DEMO.some((p) => p.codigo === candidato)
+      ? candidato
+      : PROYECTOS_DEMO[0].codigo
+  }, [proyectoRuta, proyectoContexto, identidad])
+
+  useCereipoEmbed({
     app: 'planificacion',
     ruta,
     proyecto: proyectoActivo,
@@ -46,116 +120,281 @@ export default function App() {
     alCambiarContexto: (nuevoProyecto) => {
       if (!nuevoProyecto) return
       setProyectoContexto(nuevoProyecto)
-      if (proyectoDeRuta(ruta) !== null) {
-        ir(rutaPanel(nuevoProyecto))
-      }
+      ir(construirRuta(vista, nuevoProyecto))
     },
   })
 
-  useEffect(() => {
-    if (identidad.tipo !== 'sin-identidad') return
-    if (identidad.error === 'sin-acceso') notificarSinAcceso()
-    else if (identidad.error === 'sin-sesion' || identidad.error === 'sesion-vencida') {
-      notificarSesionVencida()
-    }
-  }, [identidad, notificarSesionVencida, notificarSinAcceso])
+  const proyectoInfo = useMemo(
+    () => PROYECTOS_DEMO.find((p) => p.codigo === proyectoActivo) ?? PROYECTOS_DEMO[0],
+    [proyectoActivo],
+  )
 
-  if (proyectoPanel !== null) {
-    return (
-      <PanelAdministracion
-        proyecto={proyectoPanel || null}
-        alCambiarProyecto={(p) => ir(rutaPanel(p))}
-      />
-    )
+  const productosProyecto = useMemo(
+    () => productos.filter((p) => p.proyecto === proyectoActivo),
+    [productos, proyectoActivo],
+  )
+
+  const versionesProyecto = useMemo(
+    () => versiones.filter((v) => v.proyecto === proyectoActivo),
+    [versiones, proyectoActivo],
+  )
+
+  const cortesProyecto = useMemo(
+    () => cortes.filter((c) => c.proyecto === proyectoActivo),
+    [cortes, proyectoActivo],
+  )
+
+  const reglaProyecto = reglas[proyectoActivo] ?? REGLAS_INICIALES['PRY-01']
+
+  function navegarVista(destino: VistaPlanificacion) {
+    ir(construirRuta(destino, proyectoActivo))
   }
-  return <Inicio irAlPanel={() => ir(rutaPanel(proyectoActivo))} carga={carga} identidad={identidad} />
-}
 
-function Inicio({
-  irAlPanel,
-  carga,
-  identidad,
-}: {
-  irAlPanel: () => void
-  carga: ReturnType<typeof useEstadoApp>['salud']
-  identidad: ReturnType<typeof useEstadoApp>['identidad']
-}) {
-  const contenedor = useMemo(contenedorActual, [])
+  function cambiarProyecto(codigo: string) {
+    setProyectoContexto(codigo)
+    ir(construirRuta(vista, codigo))
+  }
+
+  function sincronizarDemo() {
+    const ahora = new Date()
+    const hh = String(ahora.getHours()).padStart(2, '0')
+    const mm = String(ahora.getMinutes()).padStart(2, '0')
+    const ss = String(ahora.getSeconds()).padStart(2, '0')
+    const iso = `2026-12-10T${hh}:${mm}:${ss}`
+    setUltimaSincronizacion(iso)
+    setEstadosFeed((prev) =>
+      prev.map((item) => ({
+        ...item,
+        ultimaSincronizacion: iso,
+      })),
+    )
+    mostrarToast('Feed sincronizado con Control de Documentos (modo demo).')
+  }
+
+  function guardarPlanProducto(
+    productoId: string,
+    horas: number,
+    hitos: HitoPlanificadoDemo[],
+  ) {
+    setProductos((prev) =>
+      prev.map((p) =>
+        p.id === productoId
+          ? {
+              ...p,
+              tieneLineaBase: true,
+              horasPresupuestadas: horas,
+              hitos,
+              fechaCorteObjetivo: hitos[hitos.length - 1]?.fechaPlanificada ?? p.fechaCorteObjetivo,
+            }
+          : p,
+      ),
+    )
+    mostrarToast('Horas e hitos guardados en la línea base. Dashboard actualizado.')
+  }
+
+  function importarLoteExcel(
+    items: Array<{
+      codigo: string
+      horas: number
+      fechaE02: string
+      fechaIFR: string
+      fechaIFC: string
+    }>,
+  ) {
+    const porCodigo = new Map(items.map((i) => [i.codigo, i]))
+    let aplicados = 0
+    setProductos((prev) =>
+      prev.map((p) => {
+        const fila = porCodigo.get(p.codigo)
+        if (!fila) return p
+        aplicados += 1
+        return {
+          ...p,
+          tieneLineaBase: true,
+          horasPresupuestadas: fila.horas,
+          fechaCorteObjetivo: fila.fechaIFC,
+          hitos: [
+            {
+              id: `${p.id}-e02`,
+              codigoHito: 'E02',
+              etiqueta: 'Rev. interna',
+              porcentajeObjetivo: 50,
+              fechaPlanificada: fila.fechaE02,
+              cumplido: p.porcentajeDocumental >= 50,
+            },
+            {
+              id: `${p.id}-ifr`,
+              codigoHito: 'IFR',
+              etiqueta: 'Emitido IFR',
+              porcentajeObjetivo: 80,
+              fechaPlanificada: fila.fechaIFR,
+              cumplido: p.porcentajeDocumental >= 80,
+            },
+            {
+              id: `${p.id}-ifc`,
+              codigoHito: 'IFC',
+              etiqueta: 'Emitido IFC',
+              porcentajeObjetivo: 100,
+              fechaPlanificada: fila.fechaIFC,
+              cumplido: p.porcentajeDocumental >= 100,
+            },
+          ],
+        }
+      }),
+    )
+    mostrarToast(`Importación Excel demo aplicada a ${aplicados} entregables pendientes.`)
+  }
+
+  function publicarVersion(versionId: string) {
+    const ahora = new Date().toISOString().slice(0, 19)
+    setVersiones((prev) =>
+      prev.map((v) => {
+        if (v.proyecto !== proyectoActivo) return v
+        if (v.id === versionId) {
+          return { ...v, estado: 'vigente', publicadaEn: ahora }
+        }
+        if (v.estado === 'vigente') {
+          return { ...v, estado: 'historica' }
+        }
+        return v
+      }),
+    )
+    mostrarToast('Nueva versión publicada como línea base vigente.')
+  }
 
   return (
-    <main className="pagina">
-      {identidad.tipo === 'listo' ? (
-        <section className="tarjeta bienvenida aparecer" aria-live="polite">
-          <span className="bienvenida-etiqueta">
-            {contenedor.dentro ? 'Dentro del Shell · iframe activo' : 'Sesión única verificada'}
-          </span>
-          <h1>Bienvenido, {identidad.yo.persona.nombre}</h1>
-          <p className="tenue">
-            Has iniciado sesión correctamente en <strong>Cereipo · Planificación</strong> como{' '}
-            <strong>{identidad.yo.persona.correo}</strong> en la organización{' '}
-            <strong>{identidad.yo.organizacion.nombre}</strong>
-            {identidad.yo.rol ? ` (rol: ${identidad.yo.rol})` : ''}.
-          </p>
-        </section>
-      ) : (
-        <>
-          <h1>Cereipo · Planificación</h1>
-          <p className="tenue">
-            Línea base por producto, horas, hitos y dashboard de avance ponderado integrado
-            con Control de Documentos.
-          </p>
-        </>
+    <div className="app-shell">
+      <NavegacionDemo
+        vistaActual={vista}
+        proyectoActual={proyectoActivo}
+        rolDemo={rolDemo}
+        modoFuente={modoFuente}
+        dentroDelShell={contenedor.dentro}
+        alNavegar={navegarVista}
+        alCambiarProyecto={cambiarProyecto}
+        alCambiarRol={setRolDemo}
+        alCambiarModo={setModoFuente}
+      />
+
+      {vista === 'dashboard' && (
+        <DashboardPage
+          proyecto={proyectoInfo}
+          productos={productosProyecto}
+          versiones={versionesProyecto}
+          estadosFeed={estadosFeed}
+          cortes={cortesProyecto}
+          modoFuente={modoFuente}
+          rolDemo={rolDemo}
+          ultimaSincronizacion={ultimaSincronizacion}
+          alSincronizarDemo={sincronizarDemo}
+          alRegistrarCorte={(corte) => {
+            setCortes((prev) => [corte, ...prev])
+            mostrarToast(`Corte verificado §9.1 registrado (${corte.avancePonderado.toFixed(1)}%).`)
+          }}
+          alIrALineaBase={(codigoProducto) => {
+            if (codigoProducto) setCodigoPreseleccionadoLB(codigoProducto)
+            navegarVista('programacion')
+          }}
+          alIrAFuenteDocumental={() => navegarVista('fuente-documental')}
+        />
       )}
 
-      <FranjaEstado salud={carga} identidad={identidad} />
-
-      <section className="tarjeta aparecer" aria-live="polite" aria-busy={carga.tipo === 'cargando'}>
-        <h2>Salud del backend</h2>
-        {carga.tipo === 'cargando' && (
-          <div aria-label="Consultando /salud/">
-            <span className="esqueleto esqueleto-linea ancho-50" />
-            <span className="esqueleto esqueleto-linea ancho-70" />
-          </div>
-        )}
-        {carga.tipo === 'sin-api' && (
-          <p className="error">
-            El backend no responde. Levántalo con <code>iniciar.ps1</code> del Shell.
-          </p>
-        )}
-        {carga.tipo === 'listo' && (
-          <ul>
-            <li>
-              Estado: <strong className={carga.salud.estado}>{carga.salud.estado}</strong>
-            </li>
-            {Object.entries(carga.salud.componentes).map(([nombre, estado]) => (
-              <li key={nombre}>
-                {nombre}: <span className={estado}>{estado}</span>
-              </li>
-            ))}
-            <li className="tenue">
-              Versión {carga.salud.version} · contrato v{carga.salud.contrato}
-            </li>
-          </ul>
-        )}
-      </section>
-
-      <TarjetaIdentidad estado={identidad} />
-
-      <section className="tarjeta aparecer">
-        <h2>Panel de administración</h2>
-        <p className="tenue">
-          Obligatorio en toda app de la suite (D-42). Hoy es un prototipo con datos de ejemplo.
-        </p>
-        <a
-          href={rutaPanel(null)}
-          onClick={(e) => {
-            e.preventDefault()
-            irAlPanel()
+      {vista === 'programacion' && (
+        <LineaBasePage
+          proyecto={proyectoInfo}
+          productos={productosProyecto}
+          versiones={versionesProyecto}
+          regla={reglaProyecto}
+          rolDemo={rolDemo}
+          codigoPreseleccionado={codigoPreseleccionadoLB}
+          alLimpiarPreseleccion={() => setCodigoPreseleccionadoLB(null)}
+          alGuardarPlanProducto={guardarPlanProducto}
+          alCrearVersion={(v) => {
+            setVersiones((prev) => [v, ...prev])
+            mostrarToast(`Borrador ${v.codigo} creado.`)
           }}
-        >
-          Abrir el panel
-        </a>
-      </section>
-    </main>
+          alPublicarVersion={publicarVersion}
+          alGuardarRegla={(nuevaRegla) => {
+            setReglas((prev) => ({ ...prev, [proyectoActivo]: nuevaRegla }))
+            mostrarToast('Regla de avance por hitos guardada.')
+          }}
+          alImportarLoteExcel={importarLoteExcel}
+        />
+      )}
+
+      {vista === 'fuente-documental' && (
+        <FuenteDocumentalPage
+          proyecto={proyectoInfo}
+          productos={productosProyecto}
+          estadosFeed={estadosFeed}
+          rolDemo={rolDemo}
+          alSincronizar={sincronizarDemo}
+          alReconciliar={() => mostrarToast('Reconciliación SHA-256 sin discrepancias.')}
+          alCrearProductoManual={(nuevo) => {
+            setProductos((prev) => [nuevo, ...prev])
+            mostrarToast(`Entregable manual ${nuevo.codigo} agregado (D-24).`)
+          }}
+          alActualizarAvanceManual={(id, pct) => {
+            setProductos((prev) =>
+              prev.map((p) =>
+                p.id === id ? { ...p, porcentajeManual: pct } : p,
+              ),
+            )
+          }}
+        />
+      )}
+
+      {vista === 'administracion' && (
+        <PanelAdministracion
+          proyecto={proyectoActivo}
+          alCambiarProyecto={cambiarProyecto}
+        />
+      )}
+
+      {/* Pie discreto con estado real del backend */}
+      <footer
+        style={{
+          marginTop: 'auto',
+          borderTop: '1px solid var(--line)',
+          background: 'var(--surface)',
+          padding: '10px 24px',
+          fontSize: 12,
+          color: 'var(--ink-400)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
+        <span>
+          Cereipo · Planificación (Prototipo interactivo F12 con datos demo; motor Etapa 4 pendiente de aprobación)
+        </span>
+        <span>
+          Backend API (8103):{' '}
+          <strong
+            style={{
+              color:
+                carga.tipo === 'listo'
+                  ? 'var(--ok-fg)'
+                  : carga.tipo === 'cargando'
+                    ? 'var(--ink-500)'
+                    : 'var(--warn-fg)',
+            }}
+          >
+            {carga.tipo === 'listo'
+              ? `En línea (${carga.salud.estado})`
+              : carga.tipo === 'cargando'
+                ? 'Consultando /salud/…'
+                : 'Sin respuesta en /salud/'}
+          </strong>
+        </span>
+      </footer>
+
+      {avisoToast && (
+        <div className="toast" role="status" aria-live="polite">
+          <span>{avisoToast}</span>
+        </div>
+      )}
+    </div>
   )
 }
