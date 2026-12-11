@@ -18,6 +18,7 @@ import {
 import {
   IconCheck,
   IconClose,
+  IconHistory,
   IconRefresh,
   IconShieldCheck,
   IconSliders,
@@ -71,6 +72,7 @@ export default function DashboardPage({
   const [ordenColumna, setOrdenColumna] = useState<ColumnaOrden>('atraso')
   const [ordenAsc, setOrdenAsc] = useState(false)
   const [productoSeleccionadoId, setProductoSeleccionadoId] = useState<string | null>(null)
+  const [drawerHistorialAbierto, setDrawerHistorialAbierto] = useState(false)
   const [modalCorteAbierto, setModalCorteAbierto] = useState(false)
   const [notaCorte, setNotaCorte] = useState('Corte semanal de avance físico ponderado.')
   const [sincronizando, setSincronizando] = useState(false)
@@ -268,6 +270,15 @@ export default function DashboardPage({
         </div>
 
         <div className="banner-acciones">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setDrawerHistorialAbierto(true)}
+          >
+            <IconHistory size={14} />
+            Historial
+          </button>
+
           <button
             type="button"
             className="btn btn-sm"
@@ -485,42 +496,6 @@ export default function DashboardPage({
                 <strong className="num-tab">{resumen.conteoNivel[nivel]}</strong>
               </button>
             ))}
-          </div>
-
-          <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-700)', marginBottom: 8 }}>
-              Historial reciente de cortes verificados (§9.1)
-            </div>
-            {cortes.length === 0 ? (
-              <p className="tenue" style={{ margin: 0, fontSize: 12.5 }}>
-                Aún no se han registrado cortes formales para este proyecto.
-              </p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {cortes.slice(0, 3).map((c) => (
-                  <div
-                    key={c.id}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      fontSize: 12,
-                      padding: '6px 9px',
-                      borderRadius: 'var(--r-sm)',
-                      background: 'var(--surface-2)',
-                      border: '1px solid var(--line)',
-                    }}
-                  >
-                    <span>
-                      <strong className="mono">{c.fechaCorte}</strong> · {c.registradoPor}
-                    </span>
-                    <span className="num-tab">
-                      <strong>{c.avancePonderado.toFixed(1)}%</strong> ({c.horasGanadas}/{c.horasTotales} H/H)
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
         </article>
       </section>
@@ -774,6 +749,83 @@ export default function DashboardPage({
           </table>
         </div>
       </section>
+
+      {/* Drawer de Historial de Cortes */}
+      {drawerHistorialAbierto && (
+        <div
+          className="overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="drawer-historial-title"
+          onClick={() => setDrawerHistorialAbierto(false)}
+        >
+          <aside className="drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="drawer-head">
+              <div>
+                <span className="badge badge-accent mono">{proyecto.codigo}</span>
+                <h3 id="drawer-historial-title" style={{ marginTop: 6 }}>
+                  Historial reciente de cortes verificados (§9.1)
+                </h3>
+                <p className="card-desc">
+                  Instantáneas registradas de avance ponderado e integridad del proyecto.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-label="Cerrar historial"
+                onClick={() => setDrawerHistorialAbierto(false)}
+              >
+                <IconClose />
+              </button>
+            </div>
+
+            <div className="drawer-body">
+              {cortes.length === 0 ? (
+                <div className="aviso-box">
+                  Aún no se han registrado cortes formales para este proyecto.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {cortes.map((c) => (
+                    <div key={c.id} className="tarjeta" style={{ padding: 12, marginTop: 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                        <span>
+                          <strong className="mono">{c.fechaCorte}</strong> · {c.registradoPor}
+                        </span>
+                        <span className="badge badge-accent num-tab">
+                          {c.avancePonderado.toFixed(1)}%
+                        </span>
+                      </div>
+                      <div className="tenue num-tab" style={{ fontSize: 12, marginBottom: 4 }}>
+                        Horas ganadas: <strong>{c.horasGanadas}</strong> / {c.horasTotales} H/H · Plan: {c.avancePlanificado.toFixed(1)}%
+                      </div>
+                      {c.nota && (
+                        <div style={{ fontSize: 12.5, color: 'var(--ink-700)', marginBottom: 4 }}>
+                          {c.nota}
+                        </div>
+                      )}
+                      <div className="tenue mono" style={{ fontSize: 11 }}>
+                        {c.hashIntegridad}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="drawer-foot">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setDrawerHistorialAbierto(false)}
+              >
+                Cerrar
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
 
       {/* Drawer de Detalle del Producto */}
       {productoSeleccionado && (
