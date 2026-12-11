@@ -33,7 +33,7 @@ interface Props {
   alSincronizarDemo: () => void
   alRegistrarCorte: (corte: CorteVerificadoDemo) => void
   alIrALineaBase: (codigoProducto?: string) => void
-  alIrAFuenteDocumental: () => void
+  alIrAFuenteDocumental?: () => void
 }
 
 type ColumnaOrden =
@@ -63,7 +63,6 @@ export default function DashboardPage({
   alSincronizarDemo,
   alRegistrarCorte,
   alIrALineaBase,
-  alIrAFuenteDocumental,
 }: Props) {
   const [filtroDisciplina, setFiltroDisciplina] = useState<'TODAS' | DisciplinaCodigo>('TODAS')
   const [filtroNivel, setFiltroNivel] = useState<'TODOS' | NivelAtraso | 'ATRASADOS_ALL'>('TODOS')
@@ -75,7 +74,6 @@ export default function DashboardPage({
   const [modalCorteAbierto, setModalCorteAbierto] = useState(false)
   const [notaCorte, setNotaCorte] = useState('Corte semanal de avance físico ponderado.')
   const [sincronizando, setSincronizando] = useState(false)
-  const [ayudaAbierta, setAyudaAbierta] = useState(false)
 
   const versionVigente = useMemo(
     () =>
@@ -237,14 +235,11 @@ export default function DashboardPage({
             <button
               type="button"
               className="ayuda-btn"
-              aria-label="Ver datos del proyecto"
-              aria-expanded={ayudaAbierta}
-              onClick={() => setAyudaAbierta((prev) => !prev)}
+              aria-label="Datos del proyecto (cliente, línea base y corte)"
             >
               ?
             </button>
-            {ayudaAbierta && (
-              <div className="tooltip-panel" role="tooltip">
+            <div className="tooltip-panel" role="tooltip">
                 <div>
                   Cliente: <strong>{proyecto.cliente}</strong>
                 </div>
@@ -260,7 +255,6 @@ export default function DashboardPage({
                   Corte evaluado al: <strong className="mono">{proyecto.fechaCorte}</strong>
                 </div>
               </div>
-            )}
           </div>
 
           <span
@@ -269,18 +263,11 @@ export default function DashboardPage({
             data-tooltip={`${resumen.semaforoTexto} · Atrasados (1-14d): ${resumen.conteoNivel.atrasado} · Críticos (>14d): ${resumen.conteoNivel.critico}`}
           >
             <span className="dot-estado" />
+            {resumen.semaforo === 'verde' ? 'En plazo' : resumen.semaforo === 'ambar' ? 'Alerta' : 'Crítico'}
           </span>
         </div>
 
         <div className="banner-acciones">
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={alIrAFuenteDocumental}
-          >
-            Ver detalle feed / D-24
-          </button>
-
           <button
             type="button"
             className="btn btn-sm"
@@ -308,10 +295,6 @@ export default function DashboardPage({
         <article className="kpi-card is-highlight">
           <div className="kpi-label">
             <span>Avance ponderado (H/H)</span>
-            <span className="badge badge-accent">
-              {resumen.desviacionPuntos >= 0 ? '+' : ''}
-              {resumen.desviacionPuntos.toFixed(1)} pts
-            </span>
           </div>
           <div className="kpi-value">{resumen.avanceRealPonderado.toFixed(1)}%</div>
           <div className="kpi-foot">
@@ -334,9 +317,6 @@ export default function DashboardPage({
         <article className="kpi-card">
           <div className="kpi-label">
             <span>Entregables atrasados</span>
-            {resumen.conteoNivel.critico > 0 && (
-              <span className="badge badge-danger">{resumen.conteoNivel.critico} críticos</span>
-            )}
           </div>
           <div className="kpi-value" style={{ color: resumen.conteoNivel.atrasado + resumen.conteoNivel.critico > 0 ? 'var(--danger-fg)' : 'var(--ok-fg)' }}>
             {resumen.conteoNivel.atrasado + resumen.conteoNivel.critico}
@@ -370,16 +350,176 @@ export default function DashboardPage({
             </span>
           </div>
           <div className="kpi-foot">
-            {resumen.sinLineaBase > 0 ? (
+            {resumen.sinLineaBase > 0
+              ? 'Entregables sin horas ni hitos programados'
+              : '100% de entregables programados'}
+          </div>
+        </article>
+      </section>
+
+      {/* Gráficos: Barras por Disciplina + Distribución */}
+      <section className="charts-grid" aria-label="Visualización por disciplina y distribución">
+        <article className="tarjeta">
+          <div className="bar-list">
+            {resumen.porDisciplina.map((d) => {
+              const seleccionada = filtroDisciplina === d.disciplina
+              const totalAtrasos = d.atrasados + d.criticos
+              return (
+                <div
+                  key={d.disciplina}
+                  role="button"
+                  tabIndex={0}
+                  className={`bar-row ${seleccionada ? 'is-selected' : ''}`}
+                  onClick={() =>
+                    setFiltroDisciplina(seleccionada ? 'TODAS' : d.disciplina)
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      setFiltroDisciplina(seleccionada ? 'TODAS' : d.disciplina)
+                    }
+                  }}
+                >
+                  <div className="bar-row-info">
+                    <strong className="mono" style={{ color: 'var(--ink-900)' }}>
+                      {d.disciplina}
+                    </strong>
+                    <span className="bar-nombre">{d.nombre}</span>
+                    {totalAtrasos > 0 && (
+                      <span className={`badge ${d.criticos > 0 ? 'badge-danger' : 'badge-warn'}`}>
+                        {totalAtrasos} atrasado{totalAtrasos > 1 ? 's' : ''}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="bar-row-progress">
+                    <div className="bar-track" aria-hidden="true">
+                      <div
+                        className="bar-fill-real"
+                        style={{
+                          width: `${Math.min(100, d.avanceReal)}%`,
+                          background: d.color,
+                        }}
+                      />
+                      <div
+                        className="bar-marker-plan"
+                        style={{ left: `${Math.min(99, d.avancePlanificado)}%` }}
+                      />
+                    </div>
+                    <strong className="num-tab bar-pct">{d.avanceReal.toFixed(1)}%</strong>
+                  </div>
+
+                  <div className="bar-tooltip" role="tooltip">
+                    Plan: <strong>{d.avancePlanificado.toFixed(1)}%</strong> · {d.horasGanadas}/{d.horasPresupuestadas} H/H
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+
+          <div className="legend-inline" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <span className="swatch" style={{ background: 'var(--accent-500)' }} /> Real
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <span style={{ width: 2.5, height: 12, background: 'var(--ink-900)', display: 'inline-block' }} /> Plan
+            </span>
+          </div>
+        </article>
+
+        <article className="tarjeta">
+          <div className="dist-stack" aria-label="Barra apilada de distribución">
+            {(
+              [
+                ['al_dia', '#4DC58D'],
+                ['por_vencer', '#E09F3E'],
+                ['atrasado', '#F59E0B'],
+                ['critico', '#D14343'],
+                ['sin_linea_base', '#94A3B8'],
+              ] as Array<[NivelAtraso, string]>
+            ).map(([nivel, color]) => {
+              const cant = resumen.conteoNivel[nivel]
+              if (cant === 0) return null
+              return (
+                <div
+                  key={nivel}
+                  style={{
+                    width: `${(cant / totalBarras) * 100}%`,
+                    background: color,
+                  }}
+                  title={`${NIVEL_ETIQUETA[nivel].texto}: ${cant}`}
+                />
+              )
+            })}
+          </div>
+
+          <div className="dist-legend">
+            {(
+              [
+                ['al_dia', '#4DC58D'],
+                ['por_vencer', '#E09F3E'],
+                ['atrasado', '#F59E0B'],
+                ['critico', '#D14343'],
+                ['sin_linea_base', '#94A3B8'],
+              ] as Array<[NivelAtraso, string]>
+            ).map(([nivel, color]) => (
               <button
+                key={nivel}
                 type="button"
-                className="btn btn-sm btn-soft"
-                onClick={() => alIrALineaBase()}
+                className="dist-item"
+                style={{
+                  cursor: 'pointer',
+                  borderColor:
+                    filtroNivel === nivel ? 'var(--accent-500)' : 'var(--line)',
+                  background:
+                    filtroNivel === nivel ? 'var(--accent-50)' : 'var(--surface-2)',
+                }}
+                onClick={() =>
+                  setFiltroNivel(filtroNivel === nivel ? 'TODOS' : nivel)
+                }
               >
-                Completar {resumen.sinLineaBase} pendientes →
+                <span className="dist-item-left">
+                  <span className="swatch" style={{ background: color }} />
+                  <span>{NIVEL_ETIQUETA[nivel].texto}</span>
+                </span>
+                <strong className="num-tab">{resumen.conteoNivel[nivel]}</strong>
               </button>
+            ))}
+          </div>
+
+          <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-700)', marginBottom: 8 }}>
+              Historial reciente de cortes verificados (§9.1)
+            </div>
+            {cortes.length === 0 ? (
+              <p className="tenue" style={{ margin: 0, fontSize: 12.5 }}>
+                Aún no se han registrado cortes formales para este proyecto.
+              </p>
             ) : (
-              '100% de entregables programados'
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {cortes.slice(0, 3).map((c) => (
+                  <div
+                    key={c.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      fontSize: 12,
+                      padding: '6px 9px',
+                      borderRadius: 'var(--r-sm)',
+                      background: 'var(--surface-2)',
+                      border: '1px solid var(--line)',
+                    }}
+                  >
+                    <span>
+                      <strong className="mono">{c.fechaCorte}</strong> · {c.registradoPor}
+                    </span>
+                    <span className="num-tab">
+                      <strong>{c.avancePonderado.toFixed(1)}%</strong> ({c.horasGanadas}/{c.horasTotales} H/H)
+                    </span>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         </article>
@@ -480,193 +620,6 @@ export default function DashboardPage({
             </button>
           </div>
         )}
-      </section>
-
-      {/* Gráficos: Barras por Disciplina + Distribución */}
-      <section className="charts-grid" aria-label="Visualización por disciplina y distribución">
-        <article className="tarjeta">
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">Avance ponderado por disciplina</h2>
-              <p className="card-desc">
-                Haz clic en una disciplina para filtrar la tabla. La línea vertical indica el % planificado.
-              </p>
-            </div>
-            <div className="legend-inline">
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <span className="swatch" style={{ background: 'var(--accent-500)' }} /> Real
-              </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <span style={{ width: 2.5, height: 12, background: 'var(--ink-900)', display: 'inline-block' }} /> Plan
-              </span>
-            </div>
-          </div>
-
-          <div className="bar-list">
-            {resumen.porDisciplina.map((d) => {
-              const seleccionada = filtroDisciplina === d.disciplina
-              const totalAtrasos = d.atrasados + d.criticos
-              return (
-                <div
-                  key={d.disciplina}
-                  role="button"
-                  tabIndex={0}
-                  className={`bar-row ${seleccionada ? 'is-selected' : ''}`}
-                  onClick={() =>
-                    setFiltroDisciplina(seleccionada ? 'TODAS' : d.disciplina)
-                  }
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      setFiltroDisciplina(seleccionada ? 'TODAS' : d.disciplina)
-                    }
-                  }}
-                >
-                  <div className="bar-row-top">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <strong className="mono" style={{ color: 'var(--ink-900)' }}>
-                        {d.disciplina}
-                      </strong>
-                      <span>{d.nombre}</span>
-                      <span className="tenue">({d.conLineaBase}/{d.totalProductos} prod.)</span>
-                      {totalAtrasos > 0 && (
-                        <span className={`badge ${d.criticos > 0 ? 'badge-danger' : 'badge-warn'}`}>
-                          {totalAtrasos} atrasado{totalAtrasos > 1 ? 's' : ''}
-                        </span>
-                      )}
-                    </div>
-                    <div className="num-tab">
-                      <strong>{d.avanceReal.toFixed(1)}%</strong>{' '}
-                      <span className="tenue">
-                        / plan {d.avancePlanificado.toFixed(1)}% · {d.horasGanadas}/{d.horasPresupuestadas} H/H
-                      </span>
-                    </div>
-                  </div>
-                  <div className="bar-track" aria-hidden="true">
-                    <div
-                      className="bar-fill-real"
-                      style={{
-                        width: `${Math.min(100, d.avanceReal)}%`,
-                        background: d.color,
-                      }}
-                    />
-                    <div
-                      className="bar-marker-plan"
-                      style={{ left: `${Math.min(99, d.avancePlanificado)}%` }}
-                      title={`Planificado: ${d.avancePlanificado.toFixed(1)}%`}
-                    />
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </article>
-
-        <article className="tarjeta">
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">Distribución por estado de cumplimiento</h2>
-              <p className="card-desc">
-                Conteo de entregables y cortes verificados (§9.1).
-              </p>
-            </div>
-          </div>
-
-          <div className="dist-stack" aria-label="Barra apilada de distribución">
-            {(
-              [
-                ['al_dia', '#4DC58D'],
-                ['por_vencer', '#E09F3E'],
-                ['atrasado', '#F59E0B'],
-                ['critico', '#D14343'],
-                ['sin_linea_base', '#94A3B8'],
-              ] as Array<[NivelAtraso, string]>
-            ).map(([nivel, color]) => {
-              const cant = resumen.conteoNivel[nivel]
-              if (cant === 0) return null
-              return (
-                <div
-                  key={nivel}
-                  style={{
-                    width: `${(cant / totalBarras) * 100}%`,
-                    background: color,
-                  }}
-                  title={`${NIVEL_ETIQUETA[nivel].texto}: ${cant}`}
-                />
-              )
-            })}
-          </div>
-
-          <div className="dist-legend">
-            {(
-              [
-                ['al_dia', '#4DC58D'],
-                ['por_vencer', '#E09F3E'],
-                ['atrasado', '#F59E0B'],
-                ['critico', '#D14343'],
-                ['sin_linea_base', '#94A3B8'],
-              ] as Array<[NivelAtraso, string]>
-            ).map(([nivel, color]) => (
-              <button
-                key={nivel}
-                type="button"
-                className="dist-item"
-                style={{
-                  cursor: 'pointer',
-                  borderColor:
-                    filtroNivel === nivel ? 'var(--accent-500)' : 'var(--line)',
-                  background:
-                    filtroNivel === nivel ? 'var(--accent-50)' : 'var(--surface-2)',
-                }}
-                onClick={() =>
-                  setFiltroNivel(filtroNivel === nivel ? 'TODOS' : nivel)
-                }
-              >
-                <span className="dist-item-left">
-                  <span className="swatch" style={{ background: color }} />
-                  <span>{NIVEL_ETIQUETA[nivel].texto}</span>
-                </span>
-                <strong className="num-tab">{resumen.conteoNivel[nivel]}</strong>
-              </button>
-            ))}
-          </div>
-
-          <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-700)', marginBottom: 8 }}>
-              Historial reciente de cortes verificados (§9.1)
-            </div>
-            {cortes.length === 0 ? (
-              <p className="tenue" style={{ margin: 0, fontSize: 12.5 }}>
-                Aún no se han registrado cortes formales para este proyecto.
-              </p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {cortes.slice(0, 3).map((c) => (
-                  <div
-                    key={c.id}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      fontSize: 12,
-                      padding: '6px 9px',
-                      borderRadius: 'var(--r-sm)',
-                      background: 'var(--surface-2)',
-                      border: '1px solid var(--line)',
-                    }}
-                  >
-                    <span>
-                      <strong className="mono">{c.fechaCorte}</strong> · {c.registradoPor}
-                    </span>
-                    <span className="num-tab">
-                      <strong>{c.avancePonderado.toFixed(1)}%</strong> ({c.horasGanadas}/{c.horasTotales} H/H)
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </article>
       </section>
 
       {/* Tabla ordenable de entregables */}
