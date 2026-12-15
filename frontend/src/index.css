@@ -749,6 +749,11 @@ select.input-ctl:focus {
   margin-bottom: 16px;
 }
 
+.charts-grid > .tarjeta {
+  display: flex;
+  flex-direction: column;
+}
+
 .charts-grid > .tarjeta + .tarjeta,
 .form-grid > .tarjeta + .tarjeta {
   margin-top: 0;
@@ -780,6 +785,7 @@ select.input-ctl:focus {
 }
 
 .bar-list {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -787,6 +793,7 @@ select.input-ctl:focus {
 
 .bar-row {
   position: relative;
+  flex: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;

@@ -6,7 +6,6 @@ import {
   evaluarProducto,
   type CorteVerificadoDemo,
   type DisciplinaCodigo,
-  type MetricaProducto,
   type ModoFuente,
   type NivelAtraso,
   type OrigenProducto,
@@ -16,24 +15,21 @@ import {
   type VersionLineaBaseDemo,
 } from '../datosDemo'
 import {
-  IconCheck,
+  IconCalendar,
   IconClose,
-  IconHistory,
   IconRefresh,
-  IconShieldCheck,
-  IconSliders,
 } from '../components/Iconos'
 
 interface Props {
   proyecto: ProyectoDemoInfo
   productos: ProductoDemo[]
   versiones: VersionLineaBaseDemo[]
-  cortes: CorteVerificadoDemo[]
+  cortes?: CorteVerificadoDemo[]
   modoFuente: ModoFuente
-  rolDemo: RolDemo
+  rolDemo?: RolDemo
   alSincronizarDemo: () => void
-  alRegistrarCorte: (corte: CorteVerificadoDemo) => void
-  alIrALineaBase: (codigoProducto?: string) => void
+  alRegistrarCorte?: (corte: CorteVerificadoDemo) => void
+  alIrALineaBase?: (codigoProducto?: string) => void
   alIrAFuenteDocumental?: () => void
 }
 
@@ -44,7 +40,6 @@ type ColumnaOrden =
   | 'horas'
   | 'hito'
   | 'atraso'
-  | 'avance'
 
 const NIVEL_ETIQUETA: Record<NivelAtraso, { texto: string; clase: string }> = {
   al_dia: { texto: 'En plazo', clase: 'badge-ok' },
@@ -58,23 +53,18 @@ export default function DashboardPage({
   proyecto,
   productos,
   versiones,
-  cortes,
   modoFuente,
-  rolDemo,
   alSincronizarDemo,
-  alRegistrarCorte,
-  alIrALineaBase,
 }: Props) {
   const [filtroDisciplina, setFiltroDisciplina] = useState<'TODAS' | DisciplinaCodigo>('TODAS')
   const [filtroNivel, setFiltroNivel] = useState<'TODOS' | NivelAtraso | 'ATRASADOS_ALL'>('TODOS')
   const [filtroOrigen, setFiltroOrigen] = useState<'TODOS' | OrigenProducto>('TODOS')
   const [busqueda, setBusqueda] = useState('')
+  const [fechaDesde, setFechaDesde] = useState('')
+  const [fechaHasta, setFechaHasta] = useState('')
+  const [drawerCalendarioAbierto, setDrawerCalendarioAbierto] = useState(false)
   const [ordenColumna, setOrdenColumna] = useState<ColumnaOrden>('atraso')
   const [ordenAsc, setOrdenAsc] = useState(false)
-  const [productoSeleccionadoId, setProductoSeleccionadoId] = useState<string | null>(null)
-  const [drawerHistorialAbierto, setDrawerHistorialAbierto] = useState(false)
-  const [modalCorteAbierto, setModalCorteAbierto] = useState(false)
-  const [notaCorte, setNotaCorte] = useState('Corte semanal de avance físico ponderado.')
   const [sincronizando, setSincronizando] = useState(false)
 
   const versionVigente = useMemo(
@@ -107,6 +97,12 @@ export default function DashboardPage({
       }
       if (filtroOrigen !== 'TODOS' && m.producto.origen !== filtroOrigen) {
         return false
+      }
+      if (fechaDesde || fechaHasta) {
+        const fechaRef = m.proximoHitoFecha ?? m.producto.ultimaEmision
+        if (!fechaRef) return false
+        if (fechaDesde && fechaRef < fechaDesde) return false
+        if (fechaHasta && fechaRef > fechaHasta) return false
       }
       if (q) {
         const hit =
@@ -148,8 +144,6 @@ export default function DashboardPage({
           if (diffDias !== 0) return diffDias * factor
           return (prioridadNivel[a.nivel] - prioridadNivel[b.nivel]) * factor
         }
-        case 'avance':
-          return (a.porcentajeReal - b.porcentajeReal) * factor
       }
     })
   }, [
@@ -158,14 +152,11 @@ export default function DashboardPage({
     filtroNivel,
     filtroOrigen,
     busqueda,
+    fechaDesde,
+    fechaHasta,
     ordenColumna,
     ordenAsc,
   ])
-
-  const productoSeleccionado = useMemo(
-    () => metricasProyecto.find((m) => m.producto.id === productoSeleccionadoId) ?? null,
-    [metricasProyecto, productoSeleccionadoId],
-  )
 
   function cambiarOrden(col: ColumnaOrden) {
     if (ordenColumna === col) {
@@ -189,40 +180,14 @@ export default function DashboardPage({
     }, 450)
   }
 
-  function confirmarRegistroCorte() {
-    const ahora = new Date()
-    const iso = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(
-      ahora.getDate(),
-    ).padStart(2, '0')}T${String(ahora.getHours()).padStart(2, '0')}:${String(
-      ahora.getMinutes(),
-    ).padStart(2, '0')}:00`
-
-    alRegistrarCorte({
-      id: `corte-${Date.now()}`,
-      proyecto: proyecto.codigo,
-      fechaCorte: proyecto.fechaCorte,
-      registradoEn: iso,
-      registradoPor:
-        rolDemo === 'planificador' ? 'M. Rodríguez (Planificador)' : 'C. Ortega (Gerente)',
-      avancePonderado: Number(resumen.avanceRealPonderado.toFixed(1)),
-      avancePlanificado: Number(resumen.avancePlanificadoPonderado.toFixed(1)),
-      horasTotales: resumen.horasTotales,
-      horasGanadas: resumen.horasGanadas,
-      productosSinLineaBase: resumen.sinLineaBase,
-      hashIntegridad: `sha256:${Math.random().toString(16).slice(2, 10)}...${Math.random()
-        .toString(16)
-        .slice(2, 6)}`,
-      nota: notaCorte.trim() || 'Corte verificado desde Dashboard F12.',
-    })
-    setModalCorteAbierto(false)
-  }
-
   const totalBarras = Math.max(metricasProyecto.length, 1)
   const hayFiltrosActivos =
     filtroDisciplina !== 'TODAS' ||
     filtroNivel !== 'TODOS' ||
     filtroOrigen !== 'TODOS' ||
-    busqueda.trim() !== ''
+    busqueda.trim() !== '' ||
+    fechaDesde !== '' ||
+    fechaHasta !== ''
 
   return (
     <main className="pagina">
@@ -272,11 +237,13 @@ export default function DashboardPage({
         <div className="banner-acciones">
           <button
             type="button"
-            className="btn btn-sm"
-            onClick={() => setDrawerHistorialAbierto(true)}
+            className={`btn btn-sm ${fechaDesde || fechaHasta ? 'btn-soft' : ''}`}
+            onClick={() => setDrawerCalendarioAbierto(true)}
           >
-            <IconHistory size={14} />
-            Historial
+            <IconCalendar size={14} />
+            {fechaDesde || fechaHasta
+              ? `${fechaDesde || 'Siempre'} → ${fechaHasta || 'Hoy'}`
+              : 'Calendario'}
           </button>
 
           <button
@@ -288,84 +255,7 @@ export default function DashboardPage({
             <IconRefresh size={14} />
             {sincronizando ? 'Sincronizando…' : 'Sincronizar'}
           </button>
-
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            title="Registrar corte verificado (§9.1)"
-            onClick={() => setModalCorteAbierto(true)}
-          >
-            <IconShieldCheck size={14} />
-            Registrar corte
-          </button>
         </div>
-      </section>
-
-      {/* 5 KPIs */}
-      <section className="kpi-grid" aria-label="Indicadores principales">
-        <article className="kpi-card is-highlight">
-          <div className="kpi-label">
-            <span>Avance ponderado (H/H)</span>
-          </div>
-          <div className="kpi-value">{resumen.avanceRealPonderado.toFixed(1)}%</div>
-          <div className="kpi-foot">
-            Planificado al corte: <strong className="num-tab">{resumen.avancePlanificadoPonderado.toFixed(1)}%</strong>
-          </div>
-        </article>
-
-        <article className="kpi-card">
-          <div className="kpi-label">
-            <span>Horas ganadas / Presupuesto</span>
-          </div>
-          <div className="kpi-value">
-            {resumen.horasGanadas.toLocaleString('es-VE')} <span style={{ fontSize: 15, color: 'var(--ink-400)', fontWeight: 600 }}>H/H</span>
-          </div>
-          <div className="kpi-foot">
-            Presupuesto base: <strong className="num-tab">{resumen.horasTotales.toLocaleString('es-VE')} H/H</strong>
-          </div>
-        </article>
-
-        <article className="kpi-card">
-          <div className="kpi-label">
-            <span>Entregables atrasados</span>
-          </div>
-          <div className="kpi-value" style={{ color: resumen.conteoNivel.atrasado + resumen.conteoNivel.critico > 0 ? 'var(--danger-fg)' : 'var(--ok-fg)' }}>
-            {resumen.conteoNivel.atrasado + resumen.conteoNivel.critico}
-          </div>
-          <div className="kpi-foot">
-            {resumen.conteoNivel.atrasado} de 1-14d · {resumen.conteoNivel.critico} mayores a 14d
-          </div>
-        </article>
-
-        <article className="kpi-card">
-          <div className="kpi-label">
-            <span>Por vencer (&le; 7 días)</span>
-          </div>
-          <div className="kpi-value" style={{ color: resumen.conteoNivel.por_vencer > 0 ? 'var(--warn-fg)' : 'var(--ink-900)' }}>
-            {resumen.conteoNivel.por_vencer}
-          </div>
-          <div className="kpi-foot">
-            Al día / completados: <strong>{resumen.conteoNivel.al_dia}</strong>
-          </div>
-        </article>
-
-        <article className="kpi-card">
-          <div className="kpi-label">
-            <span>Sin línea base · Completitud</span>
-          </div>
-          <div className="kpi-value" style={{ color: resumen.sinLineaBase > 0 ? 'var(--warn-fg)' : 'var(--ok-fg)' }}>
-            {resumen.sinLineaBase}
-            <span style={{ fontSize: 15, color: 'var(--ink-400)', fontWeight: 600 }}>
-              {' '}
-              ({resumen.completitudPct.toFixed(0)}%)
-            </span>
-          </div>
-          <div className="kpi-foot">
-            {resumen.sinLineaBase > 0
-              ? 'Entregables sin horas ni hitos programados'
-              : '100% de entregables programados'}
-          </div>
-        </article>
       </section>
 
       {/* Gráficos: Barras por Disciplina + Distribución */}
@@ -409,12 +299,8 @@ export default function DashboardPage({
                         className="bar-fill-real"
                         style={{
                           width: `${Math.min(100, d.avanceReal)}%`,
-                          background: d.color,
+                          background: 'var(--brand-purple)',
                         }}
-                      />
-                      <div
-                        className="bar-marker-plan"
-                        style={{ left: `${Math.min(99, d.avancePlanificado)}%` }}
                       />
                     </div>
                     <strong className="num-tab bar-pct">{d.avanceReal.toFixed(1)}%</strong>
@@ -426,15 +312,6 @@ export default function DashboardPage({
                 </div>
               )
             })}
-          </div>
-
-          <div className="legend-inline" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <span className="swatch" style={{ background: 'var(--accent-500)' }} /> Real
-            </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <span style={{ width: 2.5, height: 12, background: 'var(--ink-900)', display: 'inline-block' }} /> Plan
-            </span>
           </div>
         </article>
 
@@ -504,7 +381,7 @@ export default function DashboardPage({
       <section className="filtros-bar" aria-label="Filtros del dashboard">
         <div className="filtro-grupo is-search">
           <label htmlFor="dash-search" className="filtro-label">
-            Buscar entregable
+            Buscar producto
           </label>
           <input
             id="dash-search"
@@ -589,6 +466,8 @@ export default function DashboardPage({
                 setFiltroNivel('TODOS')
                 setFiltroOrigen('TODOS')
                 setBusqueda('')
+                setFechaDesde('')
+                setFechaHasta('')
               }}
             >
               Limpiar filtros
@@ -597,12 +476,12 @@ export default function DashboardPage({
         )}
       </section>
 
-      {/* Tabla ordenable de entregables */}
-      <section className="tarjeta" aria-label="Tabla de entregables del proyecto">
+      {/* Tabla ordenable de productos */}
+      <section className="tarjeta" aria-label="Tabla de productos del proyecto">
         <div className="card-head">
           <div>
             <h2 className="card-title">
-              Entregables ({metricasFiltradas.length} de {metricasProyecto.length})
+              Productos ({metricasFiltradas.length} de {metricasProyecto.length})
             </h2>
             <p className="card-desc">
               Ordena por cualquier columna o haz clic en una fila para inspeccionar hitos y cálculo de horas.
@@ -621,7 +500,7 @@ export default function DashboardPage({
                 </th>
                 <th>
                   <button type="button" className="sort-btn" onClick={() => cambiarOrden('titulo')}>
-                    Entregable <span>{indicadorOrden('titulo')}</span>
+                    Producto <span>{indicadorOrden('titulo')}</span>
                   </button>
                 </th>
                 <th>
@@ -639,33 +518,27 @@ export default function DashboardPage({
                     Próximo hito <span>{indicadorOrden('hito')}</span>
                   </button>
                 </th>
+                <th>Revisión</th>
                 <th>Estado documental</th>
                 <th>
                   <button type="button" className="sort-btn" onClick={() => cambiarOrden('atraso')}>
                     Atraso / Nivel <span>{indicadorOrden('atraso')}</span>
                   </button>
                 </th>
-                <th>
-                  <button type="button" className="sort-btn" onClick={() => cambiarOrden('avance')}>
-                    Avance <span>{indicadorOrden('avance')}</span>
-                  </button>
-                </th>
-                <th>Origen</th>
               </tr>
             </thead>
             <tbody>
               {metricasFiltradas.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: 28 }} className="tenue">
-                    Ningún entregable coincide con los filtros actuales.
+                  <td colSpan={8} style={{ textAlign: 'center', padding: 28 }} className="tenue">
+                    Ningún producto coincide con los filtros actuales.
                   </td>
                 </tr>
               ) : (
                 metricasFiltradas.map((m) => (
                   <tr
                     key={m.producto.id}
-                    className={`is-clickable ${m.nivel === 'sin_linea_base' ? 'is-sin-lb' : ''}`}
-                    onClick={() => setProductoSeleccionadoId(m.producto.id)}
+                    className={m.nivel === 'sin_linea_base' ? 'is-sin-lb' : undefined}
                   >
                     <td className="mono" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                       {m.producto.codigo}
@@ -697,6 +570,11 @@ export default function DashboardPage({
                       )}
                     </td>
                     <td>
+                      <span className="badge badge-slate mono">
+                        {m.producto.revisionActual.replace(/^Rev\.\s*/i, '')}
+                      </span>
+                    </td>
+                    <td>
                       <span
                         className={`badge ${
                           m.producto.estadoDocumental === 'Emitido IFC'
@@ -720,28 +598,6 @@ export default function DashboardPage({
                         </span>
                       </div>
                     </td>
-                    <td>
-                      <div className="prog-inline">
-                        <div className="prog-mini-track">
-                          <div
-                            className="prog-mini-fill"
-                            style={{ width: `${m.porcentajeReal}%` }}
-                          />
-                        </div>
-                        <span className="num-tab" style={{ fontWeight: 700, minWidth: 36, textAlign: 'right' }}>
-                          {m.porcentajeReal}%
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          m.producto.origen === 'feed' ? 'badge-accent' : 'badge-warn'
-                        }`}
-                      >
-                        {m.producto.origen === 'feed' ? 'Feed' : 'Manual D-24'}
-                      </span>
-                    </td>
                   </tr>
                 ))
               )}
@@ -750,319 +606,98 @@ export default function DashboardPage({
         </div>
       </section>
 
-      {/* Drawer de Historial de Cortes */}
-      {drawerHistorialAbierto && (
+      {/* Drawer de Filtro por Calendario */}
+      {drawerCalendarioAbierto && (
         <div
           className="overlay"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="drawer-historial-title"
-          onClick={() => setDrawerHistorialAbierto(false)}
+          aria-labelledby="drawer-calendario-title"
+          onClick={() => setDrawerCalendarioAbierto(false)}
         >
           <aside className="drawer" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-head">
               <div>
                 <span className="badge badge-accent mono">{proyecto.codigo}</span>
-                <h3 id="drawer-historial-title" style={{ marginTop: 6 }}>
-                  Historial reciente de cortes verificados (§9.1)
+                <h3 id="drawer-calendario-title" style={{ marginTop: 6 }}>
+                  Filtro por rango de fechas
                 </h3>
                 <p className="card-desc">
-                  Instantáneas registradas de avance ponderado e integridad del proyecto.
+                  Deja la fecha inicial vacía para incluir siempre hacia atrás, o la final vacía para filtrar hasta hoy.
                 </p>
               </div>
               <button
                 type="button"
                 className="btn btn-sm"
-                aria-label="Cerrar historial"
-                onClick={() => setDrawerHistorialAbierto(false)}
+                aria-label="Cerrar calendario"
+                onClick={() => setDrawerCalendarioAbierto(false)}
               >
                 <IconClose />
               </button>
             </div>
 
             <div className="drawer-body">
-              {cortes.length === 0 ? (
-                <div className="aviso-box">
-                  Aún no se han registrado cortes formales para este proyecto.
+              <div className="form-grid">
+                <div className="form-field is-full">
+                  <label htmlFor="filtro-fecha-desde">
+                    Fecha inicial (opcional · vacío = siempre hacia atrás)
+                  </label>
+                  <input
+                    id="filtro-fecha-desde"
+                    type="date"
+                    className="input-ctl"
+                    value={fechaDesde}
+                    max={fechaHasta || undefined}
+                    onChange={(e) => setFechaDesde(e.target.value)}
+                  />
                 </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {cortes.map((c) => (
-                    <div key={c.id} className="tarjeta" style={{ padding: 12, marginTop: 0 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                        <span>
-                          <strong className="mono">{c.fechaCorte}</strong> · {c.registradoPor}
-                        </span>
-                        <span className="badge badge-accent num-tab">
-                          {c.avancePonderado.toFixed(1)}%
-                        </span>
-                      </div>
-                      <div className="tenue num-tab" style={{ fontSize: 12, marginBottom: 4 }}>
-                        Horas ganadas: <strong>{c.horasGanadas}</strong> / {c.horasTotales} H/H · Plan: {c.avancePlanificado.toFixed(1)}%
-                      </div>
-                      {c.nota && (
-                        <div style={{ fontSize: 12.5, color: 'var(--ink-700)', marginBottom: 4 }}>
-                          {c.nota}
-                        </div>
-                      )}
-                      <div className="tenue mono" style={{ fontSize: 11 }}>
-                        {c.hashIntegridad}
-                      </div>
-                    </div>
-                  ))}
+
+                <div className="form-field is-full">
+                  <label htmlFor="filtro-fecha-hasta">
+                    Fecha final (opcional · vacío = hasta hoy)
+                  </label>
+                  <input
+                    id="filtro-fecha-hasta"
+                    type="date"
+                    className="input-ctl"
+                    value={fechaHasta}
+                    min={fechaDesde || undefined}
+                    onChange={(e) => setFechaHasta(e.target.value)}
+                  />
                 </div>
-              )}
+              </div>
+
+              <div className="aviso-box" style={{ marginTop: 16 }}>
+                Rango activo:{' '}
+                <strong className="mono">
+                  {fechaDesde || 'Siempre'} → {fechaHasta || 'Hoy'}
+                </strong>
+              </div>
             </div>
 
             <div className="drawer-foot">
               <button
                 type="button"
                 className="btn"
-                onClick={() => setDrawerHistorialAbierto(false)}
+                onClick={() => {
+                  setFechaDesde('')
+                  setFechaHasta('')
+                }}
               >
-                Cerrar
+                Limpiar rango
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setDrawerCalendarioAbierto(false)}
+              >
+                Aplicar
               </button>
             </div>
           </aside>
         </div>
       )}
 
-      {/* Drawer de Detalle del Producto */}
-      {productoSeleccionado && (
-        <DetalleProductoDrawer
-          metrica={productoSeleccionado}
-          modoFuente={modoFuente}
-          onCerrar={() => setProductoSeleccionadoId(null)}
-          onEditarLineaBase={() => {
-            const codigo = productoSeleccionado.producto.codigo
-            setProductoSeleccionadoId(null)
-            alIrALineaBase(codigo)
-          }}
-        />
-      )}
-
-      {/* Modal de Corte §9.1 */}
-      {modalCorteAbierto && (
-        <div
-          className="overlay is-center"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-corte-title"
-          onClick={() => setModalCorteAbierto(false)}
-        >
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <div>
-                <h3 id="modal-corte-title">Registrar corte verificado (§9.1)</h3>
-                <p className="card-desc">
-                  Congela la instantánea de avance ponderado, horas ganadas e integridad del proyecto {proyecto.codigo}.
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn btn-sm"
-                aria-label="Cerrar modal"
-                onClick={() => setModalCorteAbierto(false)}
-              >
-                <IconClose />
-              </button>
-            </div>
-            <div className="modal-body">
-              <div className="aviso-box" style={{ marginBottom: 14 }}>
-                Los cortes §9.1 son inmutables y respaldan informes gerenciales de avance físico aunque el feed temporalmente cambie.
-              </div>
-              <div className="form-grid" style={{ marginBottom: 14 }}>
-                <div className="tarjeta" style={{ padding: 12 }}>
-                  <div className="filtro-label">Avance real ponderado</div>
-                  <strong className="num-tab" style={{ fontSize: 20 }}>
-                    {resumen.avanceRealPonderado.toFixed(1)}%
-                  </strong>
-                  <div className="tenue" style={{ fontSize: 12 }}>
-                    Planificado: {resumen.avancePlanificadoPonderado.toFixed(1)}%
-                  </div>
-                </div>
-                <div className="tarjeta" style={{ padding: 12 }}>
-                  <div className="filtro-label">Horas ganadas / Base</div>
-                  <strong className="num-tab" style={{ fontSize: 20 }}>
-                    {resumen.horasGanadas} / {resumen.horasTotales}
-                  </strong>
-                  <div className="tenue" style={{ fontSize: 12 }}>
-                    Sin línea base: {resumen.sinLineaBase} productos
-                  </div>
-                </div>
-              </div>
-              <div className="form-field is-full">
-                <label htmlFor="nota-corte">Nota del corte semanal</label>
-                <textarea
-                  id="nota-corte"
-                  rows={3}
-                  className="input-ctl"
-                  value={notaCorte}
-                  onChange={(e) => setNotaCorte(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className="modal-foot">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setModalCorteAbierto(false)}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={confirmarRegistroCorte}
-              >
-                <IconCheck />
-                Confirmar snapshot §9.1
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </main>
-  )
-}
-
-function DetalleProductoDrawer({
-  metrica,
-  modoFuente,
-  onCerrar,
-  onEditarLineaBase,
-}: {
-  metrica: MetricaProducto
-  modoFuente: ModoFuente
-  onCerrar: () => void
-  onEditarLineaBase: () => void
-}) {
-  const { producto } = metrica
-  return (
-    <div
-      className="overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="drawer-prod-title"
-      onClick={onCerrar}
-    >
-      <aside className="drawer" onClick={(e) => e.stopPropagation()}>
-        <div className="drawer-head">
-          <div>
-            <span className="badge badge-accent mono">{producto.codigo}</span>
-            <h3 id="drawer-prod-title" style={{ marginTop: 6 }}>
-              {producto.titulo}
-            </h3>
-            <p className="card-desc">
-              {DISCIPLINAS[producto.disciplina].nombre} · {producto.responsable} ·{' '}
-              {producto.origen === 'feed' ? 'Control de Documentos' : 'Respaldo Manual D-24'}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn btn-sm"
-            aria-label="Cerrar detalle"
-            onClick={onCerrar}
-          >
-            <IconClose />
-          </button>
-        </div>
-
-        <div className="drawer-body">
-          <div className="form-grid" style={{ marginBottom: 16 }}>
-            <div className="tarjeta" style={{ padding: 12 }}>
-              <div className="filtro-label">Avance aplicado ({modoFuente})</div>
-              <strong style={{ fontSize: 22 }} className="num-tab">
-                {metrica.porcentajeReal}%
-              </strong>
-              <div className="tenue" style={{ fontSize: 12 }}>
-                Doc: {producto.porcentajeDocumental}% · Manual:{' '}
-                {producto.porcentajeManual !== null ? `${producto.porcentajeManual}%` : '—'}
-              </div>
-            </div>
-            <div className="tarjeta" style={{ padding: 12 }}>
-              <div className="filtro-label">Peso en línea base</div>
-              <strong style={{ fontSize: 22 }} className="num-tab">
-                {producto.tieneLineaBase ? `${metrica.horasPresupuestadas} H/H` : 'Sin LB'}
-              </strong>
-              <div className="tenue" style={{ fontSize: 12 }}>
-                Ganadas: {metrica.horasGanadas} H/H · Plan al corte: {metrica.horasPlanificadas} H/H
-              </div>
-            </div>
-          </div>
-
-          <div className="tarjeta" style={{ marginBottom: 16, padding: 14 }}>
-            <div className="filtro-label" style={{ marginBottom: 6 }}>
-              Trazabilidad documental (D-28 solo lectura)
-            </div>
-            <div style={{ display: 'grid', gap: 6, fontSize: 13 }}>
-              <div>
-                Estado actual: <strong>{producto.estadoDocumental}</strong> ({producto.revisionActual})
-              </div>
-              <div>
-                Última emisión: <strong className="mono">{producto.ultimaEmision}</strong>
-              </div>
-              <div>
-                Último dictamen: <strong>{producto.ultimoDictamen}</strong>
-              </div>
-              <div>
-                Hash de sincronización: <code className="mono">{producto.hashSincronizacion}</code>
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <h4 style={{ marginBottom: 10 }}>Hitos planificados en línea base vigente</h4>
-            {!producto.tieneLineaBase || producto.hitos.length === 0 ? (
-              <div className="aviso-box aviso-warn">
-                Este entregable aún no tiene horas ni hitos programados. Asígnalos en la pestaña{' '}
-                <strong>Línea base</strong> para incluirlo en la curva y el ponderado del proyecto.
-              </div>
-            ) : (
-              <table className="tabla">
-                <thead>
-                  <tr>
-                    <th>Hito</th>
-                    <th>% Obj.</th>
-                    <th>Fecha plan</th>
-                    <th>Estado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {producto.hitos.map((h) => (
-                    <tr key={h.id}>
-                      <td>
-                        <strong>{h.codigoHito}</strong> · {h.etiqueta}
-                      </td>
-                      <td className="num-tab">{h.porcentajeObjetivo}%</td>
-                      <td className="mono">{h.fechaPlanificada}</td>
-                      <td>
-                        {metrica.porcentajeReal >= h.porcentajeObjetivo ? (
-                          <span className="badge badge-ok">
-                            Cumplido {h.fechaReal ? `(${h.fechaReal})` : ''}
-                          </span>
-                        ) : (
-                          <span className="badge badge-slate">Pendiente</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </div>
-
-        <div className="drawer-foot">
-          <button type="button" className="btn" onClick={onCerrar}>
-            Cerrar
-          </button>
-          <button type="button" className="btn btn-primary" onClick={onEditarLineaBase}>
-            <IconSliders size={15} />
-            Editar horas / hitos en Línea base
-          </button>
-        </div>
-      </aside>
-    </div>
   )
 }
