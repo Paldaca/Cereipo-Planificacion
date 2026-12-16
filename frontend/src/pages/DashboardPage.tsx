@@ -1,11 +1,18 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
+import {
+  obtenerDashboardProyectoApi,
+  sincronizarFuenteDocumentalApi,
+  type DashboardRespuestaApi,
+} from '../api/controlAvance'
 import {
   calcularResumenDashboard,
   DISCIPLINAS,
   evaluarProducto,
   type CorteVerificadoDemo,
   type DisciplinaCodigo,
+  type EstadoDocumental,
+  type MetricaProducto,
   type ModoFuente,
   type NivelAtraso,
   type OrigenProducto,
@@ -22,6 +29,8 @@ import {
 
 interface Props {
   proyecto: ProyectoDemoInfo
+  proyectos?: ProyectoDemoInfo[]
+  alCambiarProyecto?: (codigo: string) => void
   productos: ProductoDemo[]
   versiones: VersionLineaBaseDemo[]
   cortes?: CorteVerificadoDemo[]
@@ -37,7 +46,6 @@ type ColumnaOrden =
   | 'codigo'
   | 'titulo'
   | 'disciplina'
-  | 'horas'
   | 'hito'
   | 'atraso'
 
@@ -51,11 +59,16 @@ const NIVEL_ETIQUETA: Record<NivelAtraso, { texto: string; clase: string }> = {
 
 export default function DashboardPage({
   proyecto,
+  proyectos,
+  alCambiarProyecto,
   productos,
   versiones,
   modoFuente,
   alSincronizarDemo,
 }: Props) {
+  const [selectorProyectoAbierto, setSelectorProyectoAbierto] = useState(false)
+  const [busquedaProyecto, setBusquedaProyecto] = useState('')
+  const selectorProyectoRef = useRef<HTMLDivElement>(null)
   const [filtroDisciplina, setFiltroDisciplina] = useState<'TODAS' | DisciplinaCodigo>('TODAS')
   const [filtroNivel, setFiltroNivel] = useState<'TODOS' | NivelAtraso | 'ATRASADOS_ALL'>('TODOS')
   const [filtroOrigen, setFiltroOrigen] = useState<'TODOS' | OrigenProducto>('TODOS')
@@ -66,6 +79,47 @@ export default function DashboardPage({
   const [ordenColumna, setOrdenColumna] = useState<ColumnaOrden>('atraso')
   const [ordenAsc, setOrdenAsc] = useState(false)
   const [sincronizando, setSincronizando] = useState(false)
+  const [datosApi, setDatosApi] = useState<DashboardRespuestaApi | null>(null)
+
+  useEffect(() => {
+    if (!selectorProyectoAbierto) return
+    const alClickFuera = (e: MouseEvent) => {
+      if (
+        selectorProyectoRef.current &&
+        !selectorProyectoRef.current.contains(e.target as Node)
+      ) {
+        setSelectorProyectoAbierto(false)
+      }
+    }
+    document.addEventListener('mousedown', alClickFuera)
+    return () => document.removeEventListener('mousedown', alClickFuera)
+  }, [selectorProyectoAbierto])
+
+  const listaProyectos = useMemo(
+    () => (proyectos && proyectos.length > 0 ? proyectos : [proyecto]),
+    [proyectos, proyecto],
+  )
+
+  const proyectosFiltrados = useMemo(() => {
+    const q = busquedaProyecto.trim().toLowerCase()
+    if (!q) return listaProyectos
+    return listaProyectos.filter(
+      (p) =>
+        p.codigo.toLowerCase().includes(q) || p.nombre.toLowerCase().includes(q),
+    )
+  }, [listaProyectos, busquedaProyecto])
+
+  useEffect(() => {
+    let activo = true
+    obtenerDashboardProyectoApi(proyecto.codigo).then((resp) => {
+      if (activo && resp && resp.productos.length > 0) {
+        setDatosApi(resp)
+      }
+    })
+    return () => {
+      activo = false
+    }
+  }, [proyecto.codigo])
 
   const versionVigente = useMemo(
     () =>
@@ -74,15 +128,81 @@ export default function DashboardPage({
     [versiones, proyecto.codigo],
   )
 
-  const metricasProyecto = useMemo(
-    () => productos.map((p) => evaluarProducto(p, modoFuente, proyecto.fechaCorte)),
-    [productos, modoFuente, proyecto.fechaCorte],
-  )
+  const metricasProyecto: MetricaProducto[] = useMemo(() => {
+    if (!datosApi) {
+      return productos.map((p) => evaluarProducto(p, modoFuente, proyecto.fechaCorte))
+    }
+    return datosApi.productos.map((p) => ({
+      producto: {
+        id: p.id,
+        proyecto: datosApi.proyecto_codigo,
+        codigo: p.codigo,
+        titulo: p.titulo,
+        disciplina: (p.disciplina_codigo in DISCIPLINAS
+          ? p.disciplina_codigo
+          : 'PRO') as DisciplinaCodigo,
+        origen: p.origen,
+        responsable: '',
+        estadoDocumental: p.estado_documental_label as EstadoDocumental,
+        revisionActual: p.revision_actual || '0',
+        ultimaEmision: p.ultima_emision_fecha ?? '',
+        fechaCorteObjetivo: datosApi.fecha_corte,
+        ultimoDictamen: '',
+        hashSincronizacion: '',
+        actualizadoEn: datosApi.fecha_corte,
+        porcentajeDocumental: p.porcentaje_real,
+        porcentajeManual: p.origen === 'manual' ? p.porcentaje_real : null,
+        tieneLineaBase: p.tiene_linea_base,
+        horasPresupuestadas: p.horas_presupuestadas,
+        hitos: [],
+      },
+      horasPresupuestadas: p.horas_presupuestadas,
+      porcentajeReal: p.porcentaje_real,
+      porcentajePlanificado: p.porcentaje_planificado,
+      horasGanadas: p.horas_ganadas,
+      horasPlanificadas: p.horas_planificadas,
+      proximoHitoLabel: p.proximo_hito_label,
+      proximoHitoFecha: p.proximo_hito_fecha,
+      diasAtraso: p.dias_atraso,
+      diasParaProximoHito: null,
+      nivel: p.nivel,
+    }))
+  }, [datosApi, productos, modoFuente, proyecto.fechaCorte])
 
-  const resumen = useMemo(
-    () => calcularResumenDashboard(metricasProyecto),
-    [metricasProyecto],
-  )
+  const resumen = useMemo(() => {
+    if (!datosApi) {
+      return calcularResumenDashboard(metricasProyecto)
+    }
+    const r = datosApi.resumen
+    return {
+      avanceRealPonderado: r.avance_real_ponderado,
+      avancePlanificadoPonderado: r.avance_planificado_ponderado,
+      horasTotales: r.horas_totales,
+      horasGanadas: r.horas_ganadas,
+      sinLineaBase: r.sin_linea_base,
+      completitudPct: r.completitud_pct,
+      conteoNivel: r.conteo_nivel,
+      porDisciplina: r.por_disciplina.map((d) => {
+        const meta = DISCIPLINAS[d.disciplina as DisciplinaCodigo]
+        return {
+          disciplina: d.disciplina as DisciplinaCodigo,
+          nombre: meta?.nombre ?? d.disciplina,
+          color: meta?.color ?? 'var(--brand-purple)',
+          totalProductos: d.total_productos,
+          tareasRealizadas: d.tareas_realizadas ?? 0,
+          conLineaBase: d.con_linea_base,
+          horasPresupuestadas: d.horas_presupuestadas,
+          horasGanadas: d.horas_ganadas,
+          avanceReal: d.avance_real,
+          avancePlanificado: d.avance_planificado,
+          atrasados: d.atrasados,
+          criticos: d.criticos,
+        }
+      }),
+      semaforo: r.semaforo,
+      semaforoTexto: r.semaforo_texto,
+    }
+  }, [datosApi, metricasProyecto])
 
   const metricasFiltradas = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
@@ -131,8 +251,6 @@ export default function DashboardPage({
           return a.producto.titulo.localeCompare(b.producto.titulo) * factor
         case 'disciplina':
           return a.producto.disciplina.localeCompare(b.producto.disciplina) * factor
-        case 'horas':
-          return (a.horasPresupuestadas - b.horasPresupuestadas) * factor
         case 'hito':
           return (
             (a.proximoHitoFecha ?? '9999-12-31').localeCompare(
@@ -172,8 +290,17 @@ export default function DashboardPage({
     return ordenAsc ? '↑' : '↓'
   }
 
-  function ejecutarSincronizacion() {
+  async function ejecutarSincronizacion() {
     setSincronizando(true)
+    const ok = await sincronizarFuenteDocumentalApi()
+    if (ok) {
+      const resp = await obtenerDashboardProyectoApi(proyecto.codigo)
+      if (resp && resp.productos.length > 0) {
+        setDatosApi(resp)
+      }
+      setSincronizando(false)
+      return
+    }
     setTimeout(() => {
       alSincronizarDemo()
       setSincronizando(false)
@@ -194,9 +321,80 @@ export default function DashboardPage({
       {/* Tarjeta del proyecto: título corto, ayuda (?) y semáforo con tooltip */}
       <section className="tarjeta card-proyecto" aria-label="Resumen del proyecto">
         <div className="card-proyecto-principal">
-          <h1 className="card-proyecto-titulo">
-            {proyecto.nombre.split('·')[0].trim()}
-          </h1>
+          <div className="proyecto-selector-wrap" ref={selectorProyectoRef}>
+            <button
+              type="button"
+              className="proyecto-selector-btn"
+              aria-expanded={selectorProyectoAbierto}
+              aria-haspopup="listbox"
+              onClick={() => setSelectorProyectoAbierto((prev) => !prev)}
+            >
+              <span className="card-proyecto-titulo">
+                {proyecto.nombre.split('·')[0].trim()}
+              </span>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                style={{
+                  color: 'var(--ink-500)',
+                  transform: selectorProyectoAbierto ? 'rotate(180deg)' : undefined,
+                  transition: 'transform 0.15s ease',
+                }}
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+
+            {selectorProyectoAbierto && (
+              <div className="proyecto-dropdown" role="listbox" aria-label="Seleccionar proyecto">
+                <input
+                  type="search"
+                  className="input-ctl proyecto-dropdown-search"
+                  placeholder="Buscar proyecto…"
+                  value={busquedaProyecto}
+                  onChange={(e) => setBusquedaProyecto(e.target.value)}
+                  autoFocus
+                />
+                <div className="proyecto-dropdown-list">
+                  {proyectosFiltrados.length === 0 ? (
+                    <div className="tenue" style={{ padding: '10px 12px', fontSize: 12.5 }}>
+                      Sin coincidencias.
+                    </div>
+                  ) : (
+                    proyectosFiltrados.map((p) => {
+                      const activo = p.codigo === proyecto.codigo
+                      return (
+                        <button
+                          key={p.codigo}
+                          type="button"
+                          role="option"
+                          aria-selected={activo}
+                          className={`proyecto-dropdown-item ${activo ? 'is-active' : ''}`}
+                          onClick={() => {
+                            setSelectorProyectoAbierto(false)
+                            setBusquedaProyecto('')
+                            alCambiarProyecto?.(p.codigo)
+                          }}
+                        >
+                          <strong className="mono" style={{ fontSize: 12 }}>
+                            {p.codigo}
+                          </strong>
+                          <span>{p.nombre.split('·')[0].trim()}</span>
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className="ayuda-wrap">
             <button
@@ -299,7 +497,7 @@ export default function DashboardPage({
                         className="bar-fill-real"
                         style={{
                           width: `${Math.min(100, d.avanceReal)}%`,
-                          background: 'var(--brand-purple)',
+                          background: 'var(--brand-blue)',
                         }}
                       />
                     </div>
@@ -307,7 +505,7 @@ export default function DashboardPage({
                   </div>
 
                   <div className="bar-tooltip" role="tooltip">
-                    Plan: <strong>{d.avancePlanificado.toFixed(1)}%</strong> · {d.horasGanadas}/{d.horasPresupuestadas} H/H
+                    <strong>{d.tareasRealizadas ?? 0}/{d.totalProductos}</strong> tareas realizadas
                   </div>
                 </div>
               )
@@ -387,7 +585,7 @@ export default function DashboardPage({
             id="dash-search"
             type="search"
             className="input-ctl"
-            placeholder="Código, título o responsable…"
+            placeholder="Código o título…"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
           />
@@ -484,7 +682,7 @@ export default function DashboardPage({
               Productos ({metricasFiltradas.length} de {metricasProyecto.length})
             </h2>
             <p className="card-desc">
-              Ordena por cualquier columna o haz clic en una fila para inspeccionar hitos y cálculo de horas.
+              Ordena por cualquier columna para revisar el estado de cada producto.
             </p>
           </div>
         </div>
@@ -509,13 +707,8 @@ export default function DashboardPage({
                   </button>
                 </th>
                 <th>
-                  <button type="button" className="sort-btn" onClick={() => cambiarOrden('horas')}>
-                    H/H Base <span>{indicadorOrden('horas')}</span>
-                  </button>
-                </th>
-                <th>
                   <button type="button" className="sort-btn" onClick={() => cambiarOrden('hito')}>
-                    Próximo hito <span>{indicadorOrden('hito')}</span>
+                    Fecha inicial <span>{indicadorOrden('hito')}</span>
                   </button>
                 </th>
                 <th>Revisión</th>
@@ -530,7 +723,7 @@ export default function DashboardPage({
             <tbody>
               {metricasFiltradas.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: 28 }} className="tenue">
+                  <td colSpan={7} style={{ textAlign: 'center', padding: 28 }} className="tenue">
                     Ningún producto coincide con los filtros actuales.
                   </td>
                 </tr>
@@ -554,19 +747,13 @@ export default function DashboardPage({
                     <td>
                       <span className="badge badge-slate">{m.producto.disciplina}</span>
                     </td>
-                    <td className="num-tab">
-                      {m.producto.tieneLineaBase ? (
-                        <strong>{m.horasPresupuestadas}</strong>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      {m.proximoHitoFecha || m.producto.ultimaEmision ? (
+                        <span className="mono" style={{ fontSize: 12.5 }}>
+                          {m.proximoHitoFecha ?? m.producto.ultimaEmision}
+                        </span>
                       ) : (
                         <span className="tenue">—</span>
-                      )}
-                    </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      <div>{m.proximoHitoLabel}</div>
-                      {m.proximoHitoFecha && (
-                        <div className="tenue mono" style={{ fontSize: 11.5 }}>
-                          {m.proximoHitoFecha}
-                        </div>
                       )}
                     </td>
                     <td>
@@ -623,7 +810,7 @@ export default function DashboardPage({
                   Filtro por rango de fechas
                 </h3>
                 <p className="card-desc">
-                  Deja la fecha inicial vacía para incluir siempre hacia atrás, o la final vacía para filtrar hasta hoy.
+                  Deja la fecha inicial vacía para incluir desde inicio de proyecto, o la final vacía para filtrar hasta hoy.
                 </p>
               </div>
               <button
@@ -640,7 +827,7 @@ export default function DashboardPage({
               <div className="form-grid">
                 <div className="form-field is-full">
                   <label htmlFor="filtro-fecha-desde">
-                    Fecha inicial (opcional · vacío = siempre hacia atrás)
+                    Fecha inicial (opcional · vacío = inicio de proyecto)
                   </label>
                   <input
                     id="filtro-fecha-desde"

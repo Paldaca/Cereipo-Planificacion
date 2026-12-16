@@ -17,6 +17,7 @@ urlpatterns = [
     path("api/administracion/ambitos/", ambitos, name="ambitos"),
     path("api/", include("fuente_documental.urls")),
     path("api/", include("planificacion.urls")),
+    path("api/", include("control_avance.urls")),
     path("admin/", admin.site.urls),
     # Siempre el último: cualquier otra ruta es de la SPA (D-36).
     re_path(rf"^(?!{_EXCLUIDAS}).*$", spa, name="spa"),

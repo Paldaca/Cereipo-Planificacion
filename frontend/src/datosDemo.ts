@@ -791,6 +791,7 @@ export interface ResumenDisciplina {
   nombre: string
   color: string
   totalProductos: number
+  tareasRealizadas?: number
   conLineaBase: number
   horasPresupuestadas: number
   horasGanadas: number
@@ -803,6 +804,7 @@ export interface ResumenDisciplina {
 
 export interface ResumenDashboard {
   totalProductos: number
+  tareasRealizadas?: number
   conLineaBase: number
   sinLineaBase: number
   completitudPct: number
@@ -870,16 +872,18 @@ export function calcularResumenDashboard(
       const hTot = itemsLB.reduce((a, b) => a + b.horasPresupuestadas, 0)
       const hGan = itemsLB.reduce((a, b) => a + b.horasGanadas, 0)
       const hPlan = itemsLB.reduce((a, b) => a + b.horasPlanificadas, 0)
+      const tareasRealizadas = items.filter((m) => m.porcentajeReal >= 100).length
       return {
         disciplina: cod,
         nombre: DISCIPLINAS[cod].nombre,
         color: DISCIPLINAS[cod].color,
         totalProductos: items.length,
+        tareasRealizadas,
         conLineaBase: itemsLB.length,
         horasPresupuestadas: hTot,
         horasGanadas: hGan,
         horasPlanificadas: hPlan,
-        avanceReal: hTot > 0 ? (hGan / hTot) * 100 : 0,
+        avanceReal: items.length > 0 ? (tareasRealizadas / items.length) * 100 : 0,
         avancePlanificado: hTot > 0 ? (hPlan / hTot) * 100 : 0,
         atrasados: items.filter((m) => m.nivel === 'atrasado').length,
         criticos: items.filter((m) => m.nivel === 'critico').length,

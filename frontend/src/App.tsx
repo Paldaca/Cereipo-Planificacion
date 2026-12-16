@@ -101,11 +101,8 @@ export default function App() {
     const candidato =
       proyectoRuta ??
       proyectoContexto ??
-      (identidad.tipo === 'listo' ? identidad.yo.proyectos[0]?.codigo ?? null : null) ??
-      PROYECTOS_DEMO[0].codigo
-    return PROYECTOS_DEMO.some((p) => p.codigo === candidato)
-      ? candidato
-      : PROYECTOS_DEMO[0].codigo
+      (identidad.tipo === 'listo' ? identidad.yo.proyectos[0]?.codigo ?? null : null)
+    return candidato || PROYECTOS_DEMO[0].codigo
   }, [proyectoRuta, proyectoContexto, identidad])
 
   useCereipoEmbed({
@@ -118,21 +115,43 @@ export default function App() {
       return true
     },
     alCambiarContexto: (nuevoProyecto) => {
-      if (!nuevoProyecto) return
+      if (!nuevoProyecto || nuevoProyecto === proyectoActivo) return
       setProyectoContexto(nuevoProyecto)
       ir(construirRuta(vista, nuevoProyecto))
     },
   })
 
-  const proyectoInfo = useMemo(
-    () => PROYECTOS_DEMO.find((p) => p.codigo === proyectoActivo) ?? PROYECTOS_DEMO[0],
-    [proyectoActivo],
-  )
+  const proyectosDisponibles = useMemo(() => {
+    if (identidad.tipo === 'listo' && identidad.yo.proyectos.length > 0) {
+      return identidad.yo.proyectos.map((p) => ({
+        codigo: p.codigo,
+        nombre: p.nombre,
+        cliente: identidad.yo.organizacion.nombre,
+        fechaCorte: PROYECTOS_DEMO[0].fechaCorte,
+      }))
+    }
+    return PROYECTOS_DEMO
+  }, [identidad])
 
-  const productosProyecto = useMemo(
-    () => productos.filter((p) => p.proyecto === proyectoActivo),
-    [productos, proyectoActivo],
-  )
+  const proyectoInfo = useMemo(() => {
+    const demo = PROYECTOS_DEMO.find((p) => p.codigo === proyectoActivo)
+    if (demo) return demo
+    const real =
+      identidad.tipo === 'listo'
+        ? identidad.yo.proyectos.find((p) => p.codigo === proyectoActivo)
+        : undefined
+    return {
+      ...PROYECTOS_DEMO[0],
+      codigo: proyectoActivo,
+      nombre: real?.nombre ?? proyectoActivo,
+      cliente: identidad.tipo === 'listo' ? identidad.yo.organizacion.nombre : PROYECTOS_DEMO[0].cliente,
+    }
+  }, [proyectoActivo, identidad])
+
+  const productosProyecto = useMemo(() => {
+    const filtrados = productos.filter((p) => p.proyecto === proyectoActivo)
+    return filtrados.length > 0 ? filtrados : productos
+  }, [productos, proyectoActivo])
 
   const versionesProyecto = useMemo(
     () => versiones.filter((v) => v.proyecto === proyectoActivo),
@@ -261,6 +280,14 @@ export default function App() {
     mostrarToast('Nueva versión publicada como línea base vigente.')
   }
 
+  if (identidad.tipo === 'cargando' && !proyectoRuta) {
+    return (
+      <div className="app-shell">
+        <NavegacionDemo dentroDelShell={contenedor.dentro} />
+      </div>
+    )
+  }
+
   return (
     <div className="app-shell">
       <NavegacionDemo dentroDelShell={contenedor.dentro} />
@@ -268,6 +295,10 @@ export default function App() {
       {vista === 'dashboard' && (
         <DashboardPage
           proyecto={proyectoInfo}
+          proyectos={proyectosDisponibles}
+          alCambiarProyecto={(codigo) => {
+            window.location.assign(construirRuta(vista, codigo))
+          }}
           productos={productosProyecto}
           versiones={versionesProyecto}
           cortes={cortesProyecto}

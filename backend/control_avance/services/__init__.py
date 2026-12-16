@@ -1,5 +1,5 @@
-"""Capa de servicios de `control_avance` (D-19).
+"""Interfaz pública de servicios de `control_avance`."""
 
-Orquesta `programacion.services` y `fuente_documental.services` sin importar
-modelos ajenos para calcular avance ponderado, atrasos, completitud y cortes.
-"""
+from .avance_ponderado import construir_dashboard_proyecto
+
+__all__ = ["construir_dashboard_proyecto"]
