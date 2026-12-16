@@ -3,7 +3,7 @@ import { useCereipoEmbed } from '@cereipo/embed'
 
 import PanelAdministracion from './administracion/PanelAdministracion'
 import { proyectoDeRuta, rutaPanel } from './administracion/configuracion'
-import NavegacionDemo, { type VistaPlanificacion } from './components/NavegacionDemo'
+import { type VistaPlanificacion } from './components/NavegacionDemo'
 import {
   CORTES_INICIALES,
   ESTADOS_FEED_INICIALES,
@@ -20,7 +20,7 @@ import {
   type RolDemo,
   type VersionLineaBaseDemo,
 } from './datosDemo'
-import { contenedorActual, useEstadoApp } from './estadoApp'
+import { useEstadoApp } from './estadoApp'
 import DashboardPage from './pages/DashboardPage'
 import FuenteDocumentalPage from './pages/FuenteDocumentalPage'
 import LineaBasePage from './pages/LineaBasePage'
@@ -60,17 +60,16 @@ export default function App() {
   const [ruta, setRuta] = useState(() => window.location.pathname)
   const [proyectoContexto, setProyectoContexto] = useState<string | null>(null)
   const { salud: carga, identidad } = useEstadoApp()
-  const contenedor = useMemo(contenedorActual, [])
 
   // Estado interactivo del prototipo F12 con números demo
-  const [rolDemo, setRolDemo] = useState<RolDemo>('planificador')
-  const [modoFuente, setModoFuente] = useState<ModoFuente>('mixto')
+  // (sin selectores en el topbar: valores fijos hasta la Etapa 4)
+  const [rolDemo] = useState<RolDemo>('planificador')
+  const [modoFuente] = useState<ModoFuente>('mixto')
   const [productos, setProductos] = useState<ProductoDemo[]>(PRODUCTOS_INICIALES)
   const [versiones, setVersiones] = useState<VersionLineaBaseDemo[]>(VERSIONES_INICIALES)
   const [reglas, setReglas] = useState<Record<string, ReglaAvanceDemo>>(REGLAS_INICIALES)
   const [estadosFeed, setEstadosFeed] = useState<EstadoFeedEntidad[]>(ESTADOS_FEED_INICIALES)
   const [cortes, setCortes] = useState<CorteVerificadoDemo[]>(CORTES_INICIALES)
-  const [ultimaSincronizacion, setUltimaSincronizacion] = useState('2026-12-10T08:42:16')
   const [codigoPreseleccionadoLB, setCodigoPreseleccionadoLB] = useState<string | null>(null)
   const [avisoToast, setAvisoToast] = useState<string | null>(null)
 
@@ -101,11 +100,8 @@ export default function App() {
     const candidato =
       proyectoRuta ??
       proyectoContexto ??
-      (identidad.tipo === 'listo' ? identidad.yo.proyectos[0]?.codigo ?? null : null) ??
-      PROYECTOS_DEMO[0].codigo
-    return PROYECTOS_DEMO.some((p) => p.codigo === candidato)
-      ? candidato
-      : PROYECTOS_DEMO[0].codigo
+      (identidad.tipo === 'listo' ? identidad.yo.proyectos[0]?.codigo ?? null : null)
+    return candidato || PROYECTOS_DEMO[0].codigo
   }, [proyectoRuta, proyectoContexto, identidad])
 
   useCereipoEmbed({
@@ -118,21 +114,43 @@ export default function App() {
       return true
     },
     alCambiarContexto: (nuevoProyecto) => {
-      if (!nuevoProyecto) return
+      if (!nuevoProyecto || nuevoProyecto === proyectoActivo) return
       setProyectoContexto(nuevoProyecto)
       ir(construirRuta(vista, nuevoProyecto))
     },
   })
 
-  const proyectoInfo = useMemo(
-    () => PROYECTOS_DEMO.find((p) => p.codigo === proyectoActivo) ?? PROYECTOS_DEMO[0],
-    [proyectoActivo],
-  )
+  const proyectosDisponibles = useMemo(() => {
+    if (identidad.tipo === 'listo' && identidad.yo.proyectos.length > 0) {
+      return identidad.yo.proyectos.map((p) => ({
+        codigo: p.codigo,
+        nombre: p.nombre,
+        cliente: identidad.yo.organizacion.nombre,
+        fechaCorte: PROYECTOS_DEMO[0].fechaCorte,
+      }))
+    }
+    return PROYECTOS_DEMO
+  }, [identidad])
 
-  const productosProyecto = useMemo(
-    () => productos.filter((p) => p.proyecto === proyectoActivo),
-    [productos, proyectoActivo],
-  )
+  const proyectoInfo = useMemo(() => {
+    const demo = PROYECTOS_DEMO.find((p) => p.codigo === proyectoActivo)
+    if (demo) return demo
+    const real =
+      identidad.tipo === 'listo'
+        ? identidad.yo.proyectos.find((p) => p.codigo === proyectoActivo)
+        : undefined
+    return {
+      ...PROYECTOS_DEMO[0],
+      codigo: proyectoActivo,
+      nombre: real?.nombre ?? proyectoActivo,
+      cliente: identidad.tipo === 'listo' ? identidad.yo.organizacion.nombre : PROYECTOS_DEMO[0].cliente,
+    }
+  }, [proyectoActivo, identidad])
+
+  const productosProyecto = useMemo(() => {
+    const filtrados = productos.filter((p) => p.proyecto === proyectoActivo)
+    return filtrados.length > 0 ? filtrados : productos
+  }, [productos, proyectoActivo])
 
   const versionesProyecto = useMemo(
     () => versiones.filter((v) => v.proyecto === proyectoActivo),
@@ -161,7 +179,6 @@ export default function App() {
     const mm = String(ahora.getMinutes()).padStart(2, '0')
     const ss = String(ahora.getSeconds()).padStart(2, '0')
     const iso = `2026-12-10T${hh}:${mm}:${ss}`
-    setUltimaSincronizacion(iso)
     setEstadosFeed((prev) =>
       prev.map((item) => ({
         ...item,
@@ -262,30 +279,24 @@ export default function App() {
     mostrarToast('Nueva versión publicada como línea base vigente.')
   }
 
+  if (identidad.tipo === 'cargando' && !proyectoRuta) {
+    return <div className="app-shell" />
+  }
+
   return (
     <div className="app-shell">
-      <NavegacionDemo
-        vistaActual={vista}
-        proyectoActual={proyectoActivo}
-        rolDemo={rolDemo}
-        modoFuente={modoFuente}
-        dentroDelShell={contenedor.dentro}
-        alNavegar={navegarVista}
-        alCambiarProyecto={cambiarProyecto}
-        alCambiarRol={setRolDemo}
-        alCambiarModo={setModoFuente}
-      />
-
       {vista === 'dashboard' && (
         <DashboardPage
           proyecto={proyectoInfo}
+          proyectos={proyectosDisponibles}
+          alCambiarProyecto={(codigo) => {
+            window.location.assign(construirRuta(vista, codigo))
+          }}
           productos={productosProyecto}
           versiones={versionesProyecto}
-          estadosFeed={estadosFeed}
           cortes={cortesProyecto}
           modoFuente={modoFuente}
           rolDemo={rolDemo}
-          ultimaSincronizacion={ultimaSincronizacion}
           alSincronizarDemo={sincronizarDemo}
           alRegistrarCorte={(corte) => {
             setCortes((prev) => [corte, ...prev])

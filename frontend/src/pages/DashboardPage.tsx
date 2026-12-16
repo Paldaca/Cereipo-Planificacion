@@ -1,12 +1,17 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
+import {
+  obtenerDashboardProyectoApi,
+  sincronizarFuenteDocumentalApi,
+  type DashboardRespuestaApi,
+} from '../api/controlAvance'
 import {
   calcularResumenDashboard,
   DISCIPLINAS,
   evaluarProducto,
   type CorteVerificadoDemo,
   type DisciplinaCodigo,
-  type EstadoFeedEntidad,
+  type EstadoDocumental,
   type MetricaProducto,
   type ModoFuente,
   type NivelAtraso,
@@ -17,36 +22,32 @@ import {
   type VersionLineaBaseDemo,
 } from '../datosDemo'
 import {
-  IconCheck,
+  IconCalendar,
   IconClose,
   IconRefresh,
-  IconShieldCheck,
-  IconSliders,
 } from '../components/Iconos'
 
 interface Props {
   proyecto: ProyectoDemoInfo
+  proyectos?: ProyectoDemoInfo[]
+  alCambiarProyecto?: (codigo: string) => void
   productos: ProductoDemo[]
   versiones: VersionLineaBaseDemo[]
-  estadosFeed: EstadoFeedEntidad[]
-  cortes: CorteVerificadoDemo[]
+  cortes?: CorteVerificadoDemo[]
   modoFuente: ModoFuente
-  rolDemo: RolDemo
-  ultimaSincronizacion: string
+  rolDemo?: RolDemo
   alSincronizarDemo: () => void
-  alRegistrarCorte: (corte: CorteVerificadoDemo) => void
-  alIrALineaBase: (codigoProducto?: string) => void
-  alIrAFuenteDocumental: () => void
+  alRegistrarCorte?: (corte: CorteVerificadoDemo) => void
+  alIrALineaBase?: (codigoProducto?: string) => void
+  alIrAFuenteDocumental?: () => void
 }
 
 type ColumnaOrden =
   | 'codigo'
   | 'titulo'
   | 'disciplina'
-  | 'horas'
   | 'hito'
   | 'atraso'
-  | 'avance'
 
 const NIVEL_ETIQUETA: Record<NivelAtraso, { texto: string; clase: string }> = {
   al_dia: { texto: 'En plazo', clase: 'badge-ok' },
@@ -58,28 +59,67 @@ const NIVEL_ETIQUETA: Record<NivelAtraso, { texto: string; clase: string }> = {
 
 export default function DashboardPage({
   proyecto,
+  proyectos,
+  alCambiarProyecto,
   productos,
   versiones,
-  estadosFeed,
-  cortes,
   modoFuente,
-  rolDemo,
-  ultimaSincronizacion,
   alSincronizarDemo,
-  alRegistrarCorte,
-  alIrALineaBase,
-  alIrAFuenteDocumental,
 }: Props) {
+  const [selectorProyectoAbierto, setSelectorProyectoAbierto] = useState(false)
+  const [busquedaProyecto, setBusquedaProyecto] = useState('')
+  const selectorProyectoRef = useRef<HTMLDivElement>(null)
   const [filtroDisciplina, setFiltroDisciplina] = useState<'TODAS' | DisciplinaCodigo>('TODAS')
   const [filtroNivel, setFiltroNivel] = useState<'TODOS' | NivelAtraso | 'ATRASADOS_ALL'>('TODOS')
   const [filtroOrigen, setFiltroOrigen] = useState<'TODOS' | OrigenProducto>('TODOS')
   const [busqueda, setBusqueda] = useState('')
+  const [fechaDesde, setFechaDesde] = useState('')
+  const [fechaHasta, setFechaHasta] = useState('')
+  const [drawerCalendarioAbierto, setDrawerCalendarioAbierto] = useState(false)
   const [ordenColumna, setOrdenColumna] = useState<ColumnaOrden>('atraso')
   const [ordenAsc, setOrdenAsc] = useState(false)
-  const [productoSeleccionadoId, setProductoSeleccionadoId] = useState<string | null>(null)
-  const [modalCorteAbierto, setModalCorteAbierto] = useState(false)
-  const [notaCorte, setNotaCorte] = useState('Corte semanal de avance físico ponderado.')
   const [sincronizando, setSincronizando] = useState(false)
+  const [datosApi, setDatosApi] = useState<DashboardRespuestaApi | null>(null)
+
+  useEffect(() => {
+    if (!selectorProyectoAbierto) return
+    const alClickFuera = (e: MouseEvent) => {
+      if (
+        selectorProyectoRef.current &&
+        !selectorProyectoRef.current.contains(e.target as Node)
+      ) {
+        setSelectorProyectoAbierto(false)
+      }
+    }
+    document.addEventListener('mousedown', alClickFuera)
+    return () => document.removeEventListener('mousedown', alClickFuera)
+  }, [selectorProyectoAbierto])
+
+  const listaProyectos = useMemo(
+    () => (proyectos && proyectos.length > 0 ? proyectos : [proyecto]),
+    [proyectos, proyecto],
+  )
+
+  const proyectosFiltrados = useMemo(() => {
+    const q = busquedaProyecto.trim().toLowerCase()
+    if (!q) return listaProyectos
+    return listaProyectos.filter(
+      (p) =>
+        p.codigo.toLowerCase().includes(q) || p.nombre.toLowerCase().includes(q),
+    )
+  }, [listaProyectos, busquedaProyecto])
+
+  useEffect(() => {
+    let activo = true
+    obtenerDashboardProyectoApi(proyecto.codigo).then((resp) => {
+      if (activo && resp && resp.productos.length > 0) {
+        setDatosApi(resp)
+      }
+    })
+    return () => {
+      activo = false
+    }
+  }, [proyecto.codigo])
 
   const versionVigente = useMemo(
     () =>
@@ -88,15 +128,81 @@ export default function DashboardPage({
     [versiones, proyecto.codigo],
   )
 
-  const metricasProyecto = useMemo(
-    () => productos.map((p) => evaluarProducto(p, modoFuente, proyecto.fechaCorte)),
-    [productos, modoFuente, proyecto.fechaCorte],
-  )
+  const metricasProyecto: MetricaProducto[] = useMemo(() => {
+    if (!datosApi) {
+      return productos.map((p) => evaluarProducto(p, modoFuente, proyecto.fechaCorte))
+    }
+    return datosApi.productos.map((p) => ({
+      producto: {
+        id: p.id,
+        proyecto: datosApi.proyecto_codigo,
+        codigo: p.codigo,
+        titulo: p.titulo,
+        disciplina: (p.disciplina_codigo in DISCIPLINAS
+          ? p.disciplina_codigo
+          : 'PRO') as DisciplinaCodigo,
+        origen: p.origen,
+        responsable: '',
+        estadoDocumental: p.estado_documental_label as EstadoDocumental,
+        revisionActual: p.revision_actual || '0',
+        ultimaEmision: p.ultima_emision_fecha ?? '',
+        fechaCorteObjetivo: datosApi.fecha_corte,
+        ultimoDictamen: '',
+        hashSincronizacion: '',
+        actualizadoEn: datosApi.fecha_corte,
+        porcentajeDocumental: p.porcentaje_real,
+        porcentajeManual: p.origen === 'manual' ? p.porcentaje_real : null,
+        tieneLineaBase: p.tiene_linea_base,
+        horasPresupuestadas: p.horas_presupuestadas,
+        hitos: [],
+      },
+      horasPresupuestadas: p.horas_presupuestadas,
+      porcentajeReal: p.porcentaje_real,
+      porcentajePlanificado: p.porcentaje_planificado,
+      horasGanadas: p.horas_ganadas,
+      horasPlanificadas: p.horas_planificadas,
+      proximoHitoLabel: p.proximo_hito_label,
+      proximoHitoFecha: p.proximo_hito_fecha,
+      diasAtraso: p.dias_atraso,
+      diasParaProximoHito: null,
+      nivel: p.nivel,
+    }))
+  }, [datosApi, productos, modoFuente, proyecto.fechaCorte])
 
-  const resumen = useMemo(
-    () => calcularResumenDashboard(metricasProyecto),
-    [metricasProyecto],
-  )
+  const resumen = useMemo(() => {
+    if (!datosApi) {
+      return calcularResumenDashboard(metricasProyecto)
+    }
+    const r = datosApi.resumen
+    return {
+      avanceRealPonderado: r.avance_real_ponderado,
+      avancePlanificadoPonderado: r.avance_planificado_ponderado,
+      horasTotales: r.horas_totales,
+      horasGanadas: r.horas_ganadas,
+      sinLineaBase: r.sin_linea_base,
+      completitudPct: r.completitud_pct,
+      conteoNivel: r.conteo_nivel,
+      porDisciplina: r.por_disciplina.map((d) => {
+        const meta = DISCIPLINAS[d.disciplina as DisciplinaCodigo]
+        return {
+          disciplina: d.disciplina as DisciplinaCodigo,
+          nombre: meta?.nombre ?? d.disciplina,
+          color: meta?.color ?? 'var(--brand-purple)',
+          totalProductos: d.total_productos,
+          tareasRealizadas: d.tareas_realizadas ?? 0,
+          conLineaBase: d.con_linea_base,
+          horasPresupuestadas: d.horas_presupuestadas,
+          horasGanadas: d.horas_ganadas,
+          avanceReal: d.avance_real,
+          avancePlanificado: d.avance_planificado,
+          atrasados: d.atrasados,
+          criticos: d.criticos,
+        }
+      }),
+      semaforo: r.semaforo,
+      semaforoTexto: r.semaforo_texto,
+    }
+  }, [datosApi, metricasProyecto])
 
   const metricasFiltradas = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
@@ -111,6 +217,12 @@ export default function DashboardPage({
       }
       if (filtroOrigen !== 'TODOS' && m.producto.origen !== filtroOrigen) {
         return false
+      }
+      if (fechaDesde || fechaHasta) {
+        const fechaRef = m.proximoHitoFecha ?? m.producto.ultimaEmision
+        if (!fechaRef) return false
+        if (fechaDesde && fechaRef < fechaDesde) return false
+        if (fechaHasta && fechaRef > fechaHasta) return false
       }
       if (q) {
         const hit =
@@ -139,8 +251,6 @@ export default function DashboardPage({
           return a.producto.titulo.localeCompare(b.producto.titulo) * factor
         case 'disciplina':
           return a.producto.disciplina.localeCompare(b.producto.disciplina) * factor
-        case 'horas':
-          return (a.horasPresupuestadas - b.horasPresupuestadas) * factor
         case 'hito':
           return (
             (a.proximoHitoFecha ?? '9999-12-31').localeCompare(
@@ -152,8 +262,6 @@ export default function DashboardPage({
           if (diffDias !== 0) return diffDias * factor
           return (prioridadNivel[a.nivel] - prioridadNivel[b.nivel]) * factor
         }
-        case 'avance':
-          return (a.porcentajeReal - b.porcentajeReal) * factor
       }
     })
   }, [
@@ -162,16 +270,11 @@ export default function DashboardPage({
     filtroNivel,
     filtroOrigen,
     busqueda,
+    fechaDesde,
+    fechaHasta,
     ordenColumna,
     ordenAsc,
   ])
-
-  const productoSeleccionado = useMemo(
-    () => metricasProyecto.find((m) => m.producto.id === productoSeleccionadoId) ?? null,
-    [metricasProyecto, productoSeleccionadoId],
-  )
-
-  const ultimoCorte = cortes[0] ?? null
 
   function cambiarOrden(col: ColumnaOrden) {
     if (ordenColumna === col) {
@@ -187,40 +290,21 @@ export default function DashboardPage({
     return ordenAsc ? '↑' : '↓'
   }
 
-  function ejecutarSincronizacion() {
+  async function ejecutarSincronizacion() {
     setSincronizando(true)
+    const ok = await sincronizarFuenteDocumentalApi()
+    if (ok) {
+      const resp = await obtenerDashboardProyectoApi(proyecto.codigo)
+      if (resp && resp.productos.length > 0) {
+        setDatosApi(resp)
+      }
+      setSincronizando(false)
+      return
+    }
     setTimeout(() => {
       alSincronizarDemo()
       setSincronizando(false)
     }, 450)
-  }
-
-  function confirmarRegistroCorte() {
-    const ahora = new Date()
-    const iso = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(
-      ahora.getDate(),
-    ).padStart(2, '0')}T${String(ahora.getHours()).padStart(2, '0')}:${String(
-      ahora.getMinutes(),
-    ).padStart(2, '0')}:00`
-
-    alRegistrarCorte({
-      id: `corte-${Date.now()}`,
-      proyecto: proyecto.codigo,
-      fechaCorte: proyecto.fechaCorte,
-      registradoEn: iso,
-      registradoPor:
-        rolDemo === 'planificador' ? 'M. Rodríguez (Planificador)' : 'C. Ortega (Gerente)',
-      avancePonderado: Number(resumen.avanceRealPonderado.toFixed(1)),
-      avancePlanificado: Number(resumen.avancePlanificadoPonderado.toFixed(1)),
-      horasTotales: resumen.horasTotales,
-      horasGanadas: resumen.horasGanadas,
-      productosSinLineaBase: resumen.sinLineaBase,
-      hashIntegridad: `sha256:${Math.random().toString(16).slice(2, 10)}...${Math.random()
-        .toString(16)
-        .slice(2, 6)}`,
-      nota: notaCorte.trim() || 'Corte verificado desde Dashboard F12.',
-    })
-    setModalCorteAbierto(false)
   }
 
   const totalBarras = Math.max(metricasProyecto.length, 1)
@@ -228,162 +312,265 @@ export default function DashboardPage({
     filtroDisciplina !== 'TODAS' ||
     filtroNivel !== 'TODOS' ||
     filtroOrigen !== 'TODOS' ||
-    busqueda.trim() !== ''
+    busqueda.trim() !== '' ||
+    fechaDesde !== '' ||
+    fechaHasta !== ''
 
   return (
     <main className="pagina">
-      {/* Cabecera */}
-      <div className="page-header">
-        <div>
-          <h1>Control de Avance · {proyecto.nombre}</h1>
-          <p className="page-subtitle">
-            Cliente: <strong>{proyecto.cliente}</strong> · Línea base vigente:{' '}
-            <strong>{versionVigente ? `${versionVigente.codigo} (${versionVigente.nombre})` : 'Sin versión publicada'}</strong>{' '}
-            · Corte evaluado al <span className="mono">{proyecto.fechaCorte}</span>
-          </p>
-        </div>
+      {/* Tarjeta del proyecto: título corto, ayuda (?) y semáforo con tooltip */}
+      <section className="tarjeta card-proyecto" aria-label="Resumen del proyecto">
+        <div className="card-proyecto-principal">
+          <div className="proyecto-selector-wrap" ref={selectorProyectoRef}>
+            <button
+              type="button"
+              className="proyecto-selector-btn"
+              aria-expanded={selectorProyectoAbierto}
+              aria-haspopup="listbox"
+              onClick={() => setSelectorProyectoAbierto((prev) => !prev)}
+            >
+              <span className="card-proyecto-titulo">
+                {proyecto.nombre.split('·')[0].trim()}
+              </span>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                style={{
+                  color: 'var(--ink-500)',
+                  transform: selectorProyectoAbierto ? 'rotate(180deg)' : undefined,
+                  transition: 'transform 0.15s ease',
+                }}
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
 
-        <div className="header-actions">
-          <button
-            type="button"
-            className="btn"
-            onClick={ejecutarSincronizacion}
-            disabled={sincronizando}
+            {selectorProyectoAbierto && (
+              <div className="proyecto-dropdown" role="listbox" aria-label="Seleccionar proyecto">
+                <input
+                  type="search"
+                  className="input-ctl proyecto-dropdown-search"
+                  placeholder="Buscar proyecto…"
+                  value={busquedaProyecto}
+                  onChange={(e) => setBusquedaProyecto(e.target.value)}
+                  autoFocus
+                />
+                <div className="proyecto-dropdown-list">
+                  {proyectosFiltrados.length === 0 ? (
+                    <div className="tenue" style={{ padding: '10px 12px', fontSize: 12.5 }}>
+                      Sin coincidencias.
+                    </div>
+                  ) : (
+                    proyectosFiltrados.map((p) => {
+                      const activo = p.codigo === proyecto.codigo
+                      return (
+                        <button
+                          key={p.codigo}
+                          type="button"
+                          role="option"
+                          aria-selected={activo}
+                          className={`proyecto-dropdown-item ${activo ? 'is-active' : ''}`}
+                          onClick={() => {
+                            setSelectorProyectoAbierto(false)
+                            setBusquedaProyecto('')
+                            alCambiarProyecto?.(p.codigo)
+                          }}
+                        >
+                          <strong className="mono" style={{ fontSize: 12 }}>
+                            {p.codigo}
+                          </strong>
+                          <span>{p.nombre.split('·')[0].trim()}</span>
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="ayuda-wrap">
+            <button
+              type="button"
+              className="ayuda-btn"
+              aria-label="Datos del proyecto (cliente, línea base y corte)"
+            >
+              ?
+            </button>
+            <div className="tooltip-panel" role="tooltip">
+                <div>
+                  Cliente: <strong>{proyecto.cliente}</strong>
+                </div>
+                <div>
+                  Línea base vigente:{' '}
+                  <strong>
+                    {versionVigente
+                      ? `${versionVigente.codigo} (${versionVigente.nombre})`
+                      : 'Sin versión publicada'}
+                  </strong>
+                </div>
+                <div>
+                  Corte evaluado al: <strong className="mono">{proyecto.fechaCorte}</strong>
+                </div>
+              </div>
+          </div>
+
+          <span
+            className={`semaforo-hover semaforo-${resumen.semaforo}`}
+            tabIndex={0}
+            data-tooltip={`${resumen.semaforoTexto} · Atrasados (1-14d): ${resumen.conteoNivel.atrasado} · Críticos (>14d): ${resumen.conteoNivel.critico}`}
           >
-            <IconRefresh size={15} />
-            {sincronizando ? 'Sincronizando feed…' : 'Sincronizar Control Doc.'}
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => setModalCorteAbierto(true)}
-          >
-            <IconShieldCheck size={15} />
-            Registrar corte (§9.1)
-          </button>
-        </div>
-      </div>
-
-      {/* Banner de Semáforo y Sincronización */}
-      <section className="banner-corte" aria-label="Estado del proyecto y sincronización">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <span className={`semaforo-banner semaforo-${resumen.semaforo}`}>
             <span className="dot-estado" />
-            {resumen.semaforo === 'verde'
-              ? 'SEMÁFORO VERDE'
-              : resumen.semaforo === 'ambar'
-                ? 'SEMÁFORO ÁMBAR'
-                : 'SEMÁFORO ROJO'}
-          </span>
-          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-800)' }}>
-            {resumen.semaforoTexto}
+            {resumen.semaforo === 'verde' ? 'En plazo' : resumen.semaforo === 'ambar' ? 'Alerta' : 'Crítico'}
           </span>
         </div>
 
-        <div className="banner-corte-meta">
-          <span>
-            Última sync feed: <strong className="mono">{ultimaSincronizacion.replace('T', ' ')}</strong>
-          </span>
-          <span>
-            Entidades: <strong>{estadosFeed.length}/3 activas</strong>
-          </span>
-          <span>
-            Último corte §9.1:{' '}
-            <strong>
-              {ultimoCorte
-                ? `${ultimoCorte.fechaCorte} (${ultimoCorte.avancePonderado.toFixed(1)}%)`
-                : 'Sin cortes registrados'}
-            </strong>
-          </span>
+        <div className="banner-acciones">
+          <button
+            type="button"
+            className={`btn btn-sm ${fechaDesde || fechaHasta ? 'btn-soft' : ''}`}
+            onClick={() => setDrawerCalendarioAbierto(true)}
+          >
+            <IconCalendar size={14} />
+            {fechaDesde || fechaHasta
+              ? `${fechaDesde || 'Siempre'} → ${fechaHasta || 'Hoy'}`
+              : 'Calendario'}
+          </button>
+
           <button
             type="button"
             className="btn btn-sm"
-            onClick={alIrAFuenteDocumental}
+            onClick={ejecutarSincronizacion}
+            disabled={sincronizando}
           >
-            Ver detalle feed / D-24
+            <IconRefresh size={14} />
+            {sincronizando ? 'Sincronizando…' : 'Sincronizar'}
           </button>
         </div>
       </section>
 
-      {/* 5 KPIs */}
-      <section className="kpi-grid" aria-label="Indicadores principales">
-        <article className="kpi-card is-highlight">
-          <div className="kpi-label">
-            <span>Avance ponderado (H/H)</span>
-            <span className="badge badge-accent">
-              {resumen.desviacionPuntos >= 0 ? '+' : ''}
-              {resumen.desviacionPuntos.toFixed(1)} pts
-            </span>
-          </div>
-          <div className="kpi-value">{resumen.avanceRealPonderado.toFixed(1)}%</div>
-          <div className="kpi-foot">
-            Planificado al corte: <strong className="num-tab">{resumen.avancePlanificadoPonderado.toFixed(1)}%</strong>
+      {/* Gráficos: Barras por Disciplina + Distribución */}
+      <section className="charts-grid" aria-label="Visualización por disciplina y distribución">
+        <article className="tarjeta">
+          <div className="bar-list">
+            {resumen.porDisciplina.map((d) => {
+              const seleccionada = filtroDisciplina === d.disciplina
+              const totalAtrasos = d.atrasados + d.criticos
+              return (
+                <div
+                  key={d.disciplina}
+                  role="button"
+                  tabIndex={0}
+                  className={`bar-row ${seleccionada ? 'is-selected' : ''}`}
+                  onClick={() =>
+                    setFiltroDisciplina(seleccionada ? 'TODAS' : d.disciplina)
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      setFiltroDisciplina(seleccionada ? 'TODAS' : d.disciplina)
+                    }
+                  }}
+                >
+                  <div className="bar-row-info">
+                    <strong className="mono" style={{ color: 'var(--ink-900)' }}>
+                      {d.disciplina}
+                    </strong>
+                    <span className="bar-nombre">{d.nombre}</span>
+                    {totalAtrasos > 0 && (
+                      <span className={`badge ${d.criticos > 0 ? 'badge-danger' : 'badge-warn'}`}>
+                        {totalAtrasos} atrasado{totalAtrasos > 1 ? 's' : ''}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="bar-row-progress">
+                    <div className="bar-track" aria-hidden="true">
+                      <div
+                        className="bar-fill-real"
+                        style={{
+                          width: `${Math.min(100, d.avanceReal)}%`,
+                          background: 'var(--brand-blue)',
+                        }}
+                      />
+                    </div>
+                    <strong className="num-tab bar-pct">{d.avanceReal.toFixed(1)}%</strong>
+                  </div>
+
+                  <div className="bar-tooltip" role="tooltip">
+                    <strong>{d.tareasRealizadas ?? 0}/{d.totalProductos}</strong> tareas realizadas
+                  </div>
+                </div>
+              )
+            })}
           </div>
         </article>
 
-        <article className="kpi-card">
-          <div className="kpi-label">
-            <span>Horas ganadas / Presupuesto</span>
+        <article className="tarjeta">
+          <div className="dist-stack" aria-label="Barra apilada de distribución">
+            {(
+              [
+                ['al_dia', '#4DC58D'],
+                ['por_vencer', '#E09F3E'],
+                ['atrasado', '#F59E0B'],
+                ['critico', '#D14343'],
+                ['sin_linea_base', '#94A3B8'],
+              ] as Array<[NivelAtraso, string]>
+            ).map(([nivel, color]) => {
+              const cant = resumen.conteoNivel[nivel]
+              if (cant === 0) return null
+              return (
+                <div
+                  key={nivel}
+                  style={{
+                    width: `${(cant / totalBarras) * 100}%`,
+                    background: color,
+                  }}
+                  title={`${NIVEL_ETIQUETA[nivel].texto}: ${cant}`}
+                />
+              )
+            })}
           </div>
-          <div className="kpi-value">
-            {resumen.horasGanadas.toLocaleString('es-VE')} <span style={{ fontSize: 15, color: 'var(--ink-400)', fontWeight: 600 }}>H/H</span>
-          </div>
-          <div className="kpi-foot">
-            Presupuesto base: <strong className="num-tab">{resumen.horasTotales.toLocaleString('es-VE')} H/H</strong>
-          </div>
-        </article>
 
-        <article className="kpi-card">
-          <div className="kpi-label">
-            <span>Entregables atrasados</span>
-            {resumen.conteoNivel.critico > 0 && (
-              <span className="badge badge-danger">{resumen.conteoNivel.critico} críticos</span>
-            )}
-          </div>
-          <div className="kpi-value" style={{ color: resumen.conteoNivel.atrasado + resumen.conteoNivel.critico > 0 ? 'var(--danger-fg)' : 'var(--ok-fg)' }}>
-            {resumen.conteoNivel.atrasado + resumen.conteoNivel.critico}
-          </div>
-          <div className="kpi-foot">
-            {resumen.conteoNivel.atrasado} de 1-14d · {resumen.conteoNivel.critico} mayores a 14d
-          </div>
-        </article>
-
-        <article className="kpi-card">
-          <div className="kpi-label">
-            <span>Por vencer (&le; 7 días)</span>
-          </div>
-          <div className="kpi-value" style={{ color: resumen.conteoNivel.por_vencer > 0 ? 'var(--warn-fg)' : 'var(--ink-900)' }}>
-            {resumen.conteoNivel.por_vencer}
-          </div>
-          <div className="kpi-foot">
-            Al día / completados: <strong>{resumen.conteoNivel.al_dia}</strong>
-          </div>
-        </article>
-
-        <article className="kpi-card">
-          <div className="kpi-label">
-            <span>Sin línea base · Completitud</span>
-          </div>
-          <div className="kpi-value" style={{ color: resumen.sinLineaBase > 0 ? 'var(--warn-fg)' : 'var(--ok-fg)' }}>
-            {resumen.sinLineaBase}
-            <span style={{ fontSize: 15, color: 'var(--ink-400)', fontWeight: 600 }}>
-              {' '}
-              ({resumen.completitudPct.toFixed(0)}%)
-            </span>
-          </div>
-          <div className="kpi-foot">
-            {resumen.sinLineaBase > 0 ? (
+          <div className="dist-legend">
+            {(
+              [
+                ['al_dia', '#4DC58D'],
+                ['por_vencer', '#E09F3E'],
+                ['atrasado', '#F59E0B'],
+                ['critico', '#D14343'],
+                ['sin_linea_base', '#94A3B8'],
+              ] as Array<[NivelAtraso, string]>
+            ).map(([nivel, color]) => (
               <button
+                key={nivel}
                 type="button"
-                className="btn btn-sm btn-soft"
-                onClick={() => alIrALineaBase()}
+                className="dist-item"
+                style={{
+                  cursor: 'pointer',
+                  borderColor:
+                    filtroNivel === nivel ? 'var(--accent-500)' : 'var(--line)',
+                  background:
+                    filtroNivel === nivel ? 'var(--accent-50)' : 'var(--surface-2)',
+                }}
+                onClick={() =>
+                  setFiltroNivel(filtroNivel === nivel ? 'TODOS' : nivel)
+                }
               >
-                Completar {resumen.sinLineaBase} pendientes →
+                <span className="dist-item-left">
+                  <span className="swatch" style={{ background: color }} />
+                  <span>{NIVEL_ETIQUETA[nivel].texto}</span>
+                </span>
+                <strong className="num-tab">{resumen.conteoNivel[nivel]}</strong>
               </button>
-            ) : (
-              '100% de entregables programados'
-            )}
+            ))}
           </div>
         </article>
       </section>
@@ -392,13 +579,13 @@ export default function DashboardPage({
       <section className="filtros-bar" aria-label="Filtros del dashboard">
         <div className="filtro-grupo is-search">
           <label htmlFor="dash-search" className="filtro-label">
-            Buscar entregable
+            Buscar producto
           </label>
           <input
             id="dash-search"
             type="search"
             className="input-ctl"
-            placeholder="Código, título o responsable…"
+            placeholder="Código o título…"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
           />
@@ -477,6 +664,8 @@ export default function DashboardPage({
                 setFiltroNivel('TODOS')
                 setFiltroOrigen('TODOS')
                 setBusqueda('')
+                setFechaDesde('')
+                setFechaHasta('')
               }}
             >
               Limpiar filtros
@@ -485,202 +674,15 @@ export default function DashboardPage({
         )}
       </section>
 
-      {/* Gráficos: Barras por Disciplina + Distribución */}
-      <section className="charts-grid" aria-label="Visualización por disciplina y distribución">
-        <article className="tarjeta">
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">Avance ponderado por disciplina</h2>
-              <p className="card-desc">
-                Haz clic en una disciplina para filtrar la tabla. La línea vertical indica el % planificado.
-              </p>
-            </div>
-            <div className="legend-inline">
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <span className="swatch" style={{ background: 'var(--accent-500)' }} /> Real
-              </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <span style={{ width: 2.5, height: 12, background: 'var(--ink-900)', display: 'inline-block' }} /> Plan
-              </span>
-            </div>
-          </div>
-
-          <div className="bar-list">
-            {resumen.porDisciplina.map((d) => {
-              const seleccionada = filtroDisciplina === d.disciplina
-              const totalAtrasos = d.atrasados + d.criticos
-              return (
-                <div
-                  key={d.disciplina}
-                  role="button"
-                  tabIndex={0}
-                  className={`bar-row ${seleccionada ? 'is-selected' : ''}`}
-                  onClick={() =>
-                    setFiltroDisciplina(seleccionada ? 'TODAS' : d.disciplina)
-                  }
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      setFiltroDisciplina(seleccionada ? 'TODAS' : d.disciplina)
-                    }
-                  }}
-                >
-                  <div className="bar-row-top">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <strong className="mono" style={{ color: 'var(--ink-900)' }}>
-                        {d.disciplina}
-                      </strong>
-                      <span>{d.nombre}</span>
-                      <span className="tenue">({d.conLineaBase}/{d.totalProductos} prod.)</span>
-                      {totalAtrasos > 0 && (
-                        <span className={`badge ${d.criticos > 0 ? 'badge-danger' : 'badge-warn'}`}>
-                          {totalAtrasos} atrasado{totalAtrasos > 1 ? 's' : ''}
-                        </span>
-                      )}
-                    </div>
-                    <div className="num-tab">
-                      <strong>{d.avanceReal.toFixed(1)}%</strong>{' '}
-                      <span className="tenue">
-                        / plan {d.avancePlanificado.toFixed(1)}% · {d.horasGanadas}/{d.horasPresupuestadas} H/H
-                      </span>
-                    </div>
-                  </div>
-                  <div className="bar-track" aria-hidden="true">
-                    <div
-                      className="bar-fill-real"
-                      style={{
-                        width: `${Math.min(100, d.avanceReal)}%`,
-                        background: d.color,
-                      }}
-                    />
-                    <div
-                      className="bar-marker-plan"
-                      style={{ left: `${Math.min(99, d.avancePlanificado)}%` }}
-                      title={`Planificado: ${d.avancePlanificado.toFixed(1)}%`}
-                    />
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </article>
-
-        <article className="tarjeta">
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">Distribución por estado de cumplimiento</h2>
-              <p className="card-desc">
-                Conteo de entregables y cortes verificados (§9.1).
-              </p>
-            </div>
-          </div>
-
-          <div className="dist-stack" aria-label="Barra apilada de distribución">
-            {(
-              [
-                ['al_dia', '#4DC58D'],
-                ['por_vencer', '#E09F3E'],
-                ['atrasado', '#F59E0B'],
-                ['critico', '#D14343'],
-                ['sin_linea_base', '#94A3B8'],
-              ] as Array<[NivelAtraso, string]>
-            ).map(([nivel, color]) => {
-              const cant = resumen.conteoNivel[nivel]
-              if (cant === 0) return null
-              return (
-                <div
-                  key={nivel}
-                  style={{
-                    width: `${(cant / totalBarras) * 100}%`,
-                    background: color,
-                  }}
-                  title={`${NIVEL_ETIQUETA[nivel].texto}: ${cant}`}
-                />
-              )
-            })}
-          </div>
-
-          <div className="dist-legend">
-            {(
-              [
-                ['al_dia', '#4DC58D'],
-                ['por_vencer', '#E09F3E'],
-                ['atrasado', '#F59E0B'],
-                ['critico', '#D14343'],
-                ['sin_linea_base', '#94A3B8'],
-              ] as Array<[NivelAtraso, string]>
-            ).map(([nivel, color]) => (
-              <button
-                key={nivel}
-                type="button"
-                className="dist-item"
-                style={{
-                  cursor: 'pointer',
-                  borderColor:
-                    filtroNivel === nivel ? 'var(--accent-500)' : 'var(--line)',
-                  background:
-                    filtroNivel === nivel ? 'var(--accent-50)' : 'var(--surface-2)',
-                }}
-                onClick={() =>
-                  setFiltroNivel(filtroNivel === nivel ? 'TODOS' : nivel)
-                }
-              >
-                <span className="dist-item-left">
-                  <span className="swatch" style={{ background: color }} />
-                  <span>{NIVEL_ETIQUETA[nivel].texto}</span>
-                </span>
-                <strong className="num-tab">{resumen.conteoNivel[nivel]}</strong>
-              </button>
-            ))}
-          </div>
-
-          <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-700)', marginBottom: 8 }}>
-              Historial reciente de cortes verificados (§9.1)
-            </div>
-            {cortes.length === 0 ? (
-              <p className="tenue" style={{ margin: 0, fontSize: 12.5 }}>
-                Aún no se han registrado cortes formales para este proyecto.
-              </p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {cortes.slice(0, 3).map((c) => (
-                  <div
-                    key={c.id}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      fontSize: 12,
-                      padding: '6px 9px',
-                      borderRadius: 'var(--r-sm)',
-                      background: 'var(--surface-2)',
-                      border: '1px solid var(--line)',
-                    }}
-                  >
-                    <span>
-                      <strong className="mono">{c.fechaCorte}</strong> · {c.registradoPor}
-                    </span>
-                    <span className="num-tab">
-                      <strong>{c.avancePonderado.toFixed(1)}%</strong> ({c.horasGanadas}/{c.horasTotales} H/H)
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </article>
-      </section>
-
-      {/* Tabla ordenable de entregables */}
-      <section className="tarjeta" aria-label="Tabla de entregables del proyecto">
+      {/* Tabla ordenable de productos */}
+      <section className="tarjeta" aria-label="Tabla de productos del proyecto">
         <div className="card-head">
           <div>
             <h2 className="card-title">
-              Entregables ({metricasFiltradas.length} de {metricasProyecto.length})
+              Productos ({metricasFiltradas.length} de {metricasProyecto.length})
             </h2>
             <p className="card-desc">
-              Ordena por cualquier columna o haz clic en una fila para inspeccionar hitos y cálculo de horas.
+              Ordena por cualquier columna para revisar el estado de cada producto.
             </p>
           </div>
         </div>
@@ -696,7 +698,7 @@ export default function DashboardPage({
                 </th>
                 <th>
                   <button type="button" className="sort-btn" onClick={() => cambiarOrden('titulo')}>
-                    Entregable <span>{indicadorOrden('titulo')}</span>
+                    Producto <span>{indicadorOrden('titulo')}</span>
                   </button>
                 </th>
                 <th>
@@ -705,42 +707,31 @@ export default function DashboardPage({
                   </button>
                 </th>
                 <th>
-                  <button type="button" className="sort-btn" onClick={() => cambiarOrden('horas')}>
-                    H/H Base <span>{indicadorOrden('horas')}</span>
-                  </button>
-                </th>
-                <th>
                   <button type="button" className="sort-btn" onClick={() => cambiarOrden('hito')}>
-                    Próximo hito <span>{indicadorOrden('hito')}</span>
+                    Fecha inicial <span>{indicadorOrden('hito')}</span>
                   </button>
                 </th>
+                <th>Revisión</th>
                 <th>Estado documental</th>
                 <th>
                   <button type="button" className="sort-btn" onClick={() => cambiarOrden('atraso')}>
                     Atraso / Nivel <span>{indicadorOrden('atraso')}</span>
                   </button>
                 </th>
-                <th>
-                  <button type="button" className="sort-btn" onClick={() => cambiarOrden('avance')}>
-                    Avance <span>{indicadorOrden('avance')}</span>
-                  </button>
-                </th>
-                <th>Origen</th>
               </tr>
             </thead>
             <tbody>
               {metricasFiltradas.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: 28 }} className="tenue">
-                    Ningún entregable coincide con los filtros actuales.
+                  <td colSpan={7} style={{ textAlign: 'center', padding: 28 }} className="tenue">
+                    Ningún producto coincide con los filtros actuales.
                   </td>
                 </tr>
               ) : (
                 metricasFiltradas.map((m) => (
                   <tr
                     key={m.producto.id}
-                    className={`is-clickable ${m.nivel === 'sin_linea_base' ? 'is-sin-lb' : ''}`}
-                    onClick={() => setProductoSeleccionadoId(m.producto.id)}
+                    className={m.nivel === 'sin_linea_base' ? 'is-sin-lb' : undefined}
                   >
                     <td className="mono" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                       {m.producto.codigo}
@@ -756,20 +747,19 @@ export default function DashboardPage({
                     <td>
                       <span className="badge badge-slate">{m.producto.disciplina}</span>
                     </td>
-                    <td className="num-tab">
-                      {m.producto.tieneLineaBase ? (
-                        <strong>{m.horasPresupuestadas}</strong>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      {m.proximoHitoFecha || m.producto.ultimaEmision ? (
+                        <span className="mono" style={{ fontSize: 12.5 }}>
+                          {m.proximoHitoFecha ?? m.producto.ultimaEmision}
+                        </span>
                       ) : (
                         <span className="tenue">—</span>
                       )}
                     </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      <div>{m.proximoHitoLabel}</div>
-                      {m.proximoHitoFecha && (
-                        <div className="tenue mono" style={{ fontSize: 11.5 }}>
-                          {m.proximoHitoFecha}
-                        </div>
-                      )}
+                    <td>
+                      <span className="badge badge-slate mono">
+                        {m.producto.revisionActual.replace(/^Rev\.\s*/i, '')}
+                      </span>
                     </td>
                     <td>
                       <span
@@ -795,28 +785,6 @@ export default function DashboardPage({
                         </span>
                       </div>
                     </td>
-                    <td>
-                      <div className="prog-inline">
-                        <div className="prog-mini-track">
-                          <div
-                            className="prog-mini-fill"
-                            style={{ width: `${m.porcentajeReal}%` }}
-                          />
-                        </div>
-                        <span className="num-tab" style={{ fontWeight: 700, minWidth: 36, textAlign: 'right' }}>
-                          {m.porcentajeReal}%
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          m.producto.origen === 'feed' ? 'badge-accent' : 'badge-warn'
-                        }`}
-                      >
-                        {m.producto.origen === 'feed' ? 'Feed' : 'Manual D-24'}
-                      </span>
-                    </td>
                   </tr>
                 ))
               )}
@@ -825,242 +793,98 @@ export default function DashboardPage({
         </div>
       </section>
 
-      {/* Drawer de Detalle del Producto */}
-      {productoSeleccionado && (
-        <DetalleProductoDrawer
-          metrica={productoSeleccionado}
-          modoFuente={modoFuente}
-          onCerrar={() => setProductoSeleccionadoId(null)}
-          onEditarLineaBase={() => {
-            const codigo = productoSeleccionado.producto.codigo
-            setProductoSeleccionadoId(null)
-            alIrALineaBase(codigo)
-          }}
-        />
-      )}
-
-      {/* Modal de Corte §9.1 */}
-      {modalCorteAbierto && (
+      {/* Drawer de Filtro por Calendario */}
+      {drawerCalendarioAbierto && (
         <div
-          className="overlay is-center"
+          className="overlay"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="modal-corte-title"
-          onClick={() => setModalCorteAbierto(false)}
+          aria-labelledby="drawer-calendario-title"
+          onClick={() => setDrawerCalendarioAbierto(false)}
         >
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
+          <aside className="drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="drawer-head">
               <div>
-                <h3 id="modal-corte-title">Registrar corte verificado (§9.1)</h3>
+                <span className="badge badge-accent mono">{proyecto.codigo}</span>
+                <h3 id="drawer-calendario-title" style={{ marginTop: 6 }}>
+                  Filtro por rango de fechas
+                </h3>
                 <p className="card-desc">
-                  Congela la instantánea de avance ponderado, horas ganadas e integridad del proyecto {proyecto.codigo}.
+                  Deja la fecha inicial vacía para incluir desde inicio de proyecto, o la final vacía para filtrar hasta hoy.
                 </p>
               </div>
               <button
                 type="button"
                 className="btn btn-sm"
-                aria-label="Cerrar modal"
-                onClick={() => setModalCorteAbierto(false)}
+                aria-label="Cerrar calendario"
+                onClick={() => setDrawerCalendarioAbierto(false)}
               >
                 <IconClose />
               </button>
             </div>
-            <div className="modal-body">
-              <div className="aviso-box" style={{ marginBottom: 14 }}>
-                Los cortes §9.1 son inmutables y respaldan informes gerenciales de avance físico aunque el feed temporalmente cambie.
-              </div>
-              <div className="form-grid" style={{ marginBottom: 14 }}>
-                <div className="tarjeta" style={{ padding: 12 }}>
-                  <div className="filtro-label">Avance real ponderado</div>
-                  <strong className="num-tab" style={{ fontSize: 20 }}>
-                    {resumen.avanceRealPonderado.toFixed(1)}%
-                  </strong>
-                  <div className="tenue" style={{ fontSize: 12 }}>
-                    Planificado: {resumen.avancePlanificadoPonderado.toFixed(1)}%
-                  </div>
+
+            <div className="drawer-body">
+              <div className="form-grid">
+                <div className="form-field is-full">
+                  <label htmlFor="filtro-fecha-desde">
+                    Fecha inicial (opcional · vacío = inicio de proyecto)
+                  </label>
+                  <input
+                    id="filtro-fecha-desde"
+                    type="date"
+                    className="input-ctl"
+                    value={fechaDesde}
+                    max={fechaHasta || undefined}
+                    onChange={(e) => setFechaDesde(e.target.value)}
+                  />
                 </div>
-                <div className="tarjeta" style={{ padding: 12 }}>
-                  <div className="filtro-label">Horas ganadas / Base</div>
-                  <strong className="num-tab" style={{ fontSize: 20 }}>
-                    {resumen.horasGanadas} / {resumen.horasTotales}
-                  </strong>
-                  <div className="tenue" style={{ fontSize: 12 }}>
-                    Sin línea base: {resumen.sinLineaBase} productos
-                  </div>
+
+                <div className="form-field is-full">
+                  <label htmlFor="filtro-fecha-hasta">
+                    Fecha final (opcional · vacío = hasta hoy)
+                  </label>
+                  <input
+                    id="filtro-fecha-hasta"
+                    type="date"
+                    className="input-ctl"
+                    value={fechaHasta}
+                    min={fechaDesde || undefined}
+                    onChange={(e) => setFechaHasta(e.target.value)}
+                  />
                 </div>
               </div>
-              <div className="form-field is-full">
-                <label htmlFor="nota-corte">Nota del corte semanal</label>
-                <textarea
-                  id="nota-corte"
-                  rows={3}
-                  className="input-ctl"
-                  value={notaCorte}
-                  onChange={(e) => setNotaCorte(e.target.value)}
-                />
+
+              <div className="aviso-box" style={{ marginTop: 16 }}>
+                Rango activo:{' '}
+                <strong className="mono">
+                  {fechaDesde || 'Siempre'} → {fechaHasta || 'Hoy'}
+                </strong>
               </div>
             </div>
-            <div className="modal-foot">
+
+            <div className="drawer-foot">
               <button
                 type="button"
                 className="btn"
-                onClick={() => setModalCorteAbierto(false)}
+                onClick={() => {
+                  setFechaDesde('')
+                  setFechaHasta('')
+                }}
               >
-                Cancelar
+                Limpiar rango
               </button>
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={confirmarRegistroCorte}
+                onClick={() => setDrawerCalendarioAbierto(false)}
               >
-                <IconCheck />
-                Confirmar snapshot §9.1
+                Aplicar
               </button>
             </div>
-          </div>
+          </aside>
         </div>
       )}
+
     </main>
-  )
-}
-
-function DetalleProductoDrawer({
-  metrica,
-  modoFuente,
-  onCerrar,
-  onEditarLineaBase,
-}: {
-  metrica: MetricaProducto
-  modoFuente: ModoFuente
-  onCerrar: () => void
-  onEditarLineaBase: () => void
-}) {
-  const { producto } = metrica
-  return (
-    <div
-      className="overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="drawer-prod-title"
-      onClick={onCerrar}
-    >
-      <aside className="drawer" onClick={(e) => e.stopPropagation()}>
-        <div className="drawer-head">
-          <div>
-            <span className="badge badge-accent mono">{producto.codigo}</span>
-            <h3 id="drawer-prod-title" style={{ marginTop: 6 }}>
-              {producto.titulo}
-            </h3>
-            <p className="card-desc">
-              {DISCIPLINAS[producto.disciplina].nombre} · {producto.responsable} ·{' '}
-              {producto.origen === 'feed' ? 'Control de Documentos' : 'Respaldo Manual D-24'}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn btn-sm"
-            aria-label="Cerrar detalle"
-            onClick={onCerrar}
-          >
-            <IconClose />
-          </button>
-        </div>
-
-        <div className="drawer-body">
-          <div className="form-grid" style={{ marginBottom: 16 }}>
-            <div className="tarjeta" style={{ padding: 12 }}>
-              <div className="filtro-label">Avance aplicado ({modoFuente})</div>
-              <strong style={{ fontSize: 22 }} className="num-tab">
-                {metrica.porcentajeReal}%
-              </strong>
-              <div className="tenue" style={{ fontSize: 12 }}>
-                Doc: {producto.porcentajeDocumental}% · Manual:{' '}
-                {producto.porcentajeManual !== null ? `${producto.porcentajeManual}%` : '—'}
-              </div>
-            </div>
-            <div className="tarjeta" style={{ padding: 12 }}>
-              <div className="filtro-label">Peso en línea base</div>
-              <strong style={{ fontSize: 22 }} className="num-tab">
-                {producto.tieneLineaBase ? `${metrica.horasPresupuestadas} H/H` : 'Sin LB'}
-              </strong>
-              <div className="tenue" style={{ fontSize: 12 }}>
-                Ganadas: {metrica.horasGanadas} H/H · Plan al corte: {metrica.horasPlanificadas} H/H
-              </div>
-            </div>
-          </div>
-
-          <div className="tarjeta" style={{ marginBottom: 16, padding: 14 }}>
-            <div className="filtro-label" style={{ marginBottom: 6 }}>
-              Trazabilidad documental (D-28 solo lectura)
-            </div>
-            <div style={{ display: 'grid', gap: 6, fontSize: 13 }}>
-              <div>
-                Estado actual: <strong>{producto.estadoDocumental}</strong> ({producto.revisionActual})
-              </div>
-              <div>
-                Última emisión: <strong className="mono">{producto.ultimaEmision}</strong>
-              </div>
-              <div>
-                Último dictamen: <strong>{producto.ultimoDictamen}</strong>
-              </div>
-              <div>
-                Hash de sincronización: <code className="mono">{producto.hashSincronizacion}</code>
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <h4 style={{ marginBottom: 10 }}>Hitos planificados en línea base vigente</h4>
-            {!producto.tieneLineaBase || producto.hitos.length === 0 ? (
-              <div className="aviso-box aviso-warn">
-                Este entregable aún no tiene horas ni hitos programados. Asígnalos en la pestaña{' '}
-                <strong>Línea base</strong> para incluirlo en la curva y el ponderado del proyecto.
-              </div>
-            ) : (
-              <table className="tabla">
-                <thead>
-                  <tr>
-                    <th>Hito</th>
-                    <th>% Obj.</th>
-                    <th>Fecha plan</th>
-                    <th>Estado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {producto.hitos.map((h) => (
-                    <tr key={h.id}>
-                      <td>
-                        <strong>{h.codigoHito}</strong> · {h.etiqueta}
-                      </td>
-                      <td className="num-tab">{h.porcentajeObjetivo}%</td>
-                      <td className="mono">{h.fechaPlanificada}</td>
-                      <td>
-                        {metrica.porcentajeReal >= h.porcentajeObjetivo ? (
-                          <span className="badge badge-ok">
-                            Cumplido {h.fechaReal ? `(${h.fechaReal})` : ''}
-                          </span>
-                        ) : (
-                          <span className="badge badge-slate">Pendiente</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </div>
-
-        <div className="drawer-foot">
-          <button type="button" className="btn" onClick={onCerrar}>
-            Cerrar
-          </button>
-          <button type="button" className="btn btn-primary" onClick={onEditarLineaBase}>
-            <IconSliders size={15} />
-            Editar horas / hitos en Línea base
-          </button>
-        </div>
-      </aside>
-    </div>
   )
 }

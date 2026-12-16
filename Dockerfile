@@ -51,7 +51,8 @@ ENV APP_VERSION=${APP_VERSION} \
     RUNNING_IN_DOCKER=1 \
     CEREIPO_ARCHIVOS_DIR=/app/archivos \
     PORT=8054 \
-    GUNICORN_WORKERS=2
+    GUNICORN_WORKERS=2 \
+    GUNICORN_THREADS=4
 
 USER cereipo
 EXPOSE 8054
@@ -61,4 +62,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 
 # exec: gunicorn recibe el SIGTERM de Docker y termina las peticiones en
 # curso antes de salir (apagado ordenado, D-31).
-CMD ["sh", "-c", "exec gunicorn config.wsgi:application --bind 0.0.0.0:${PORT} --workers ${GUNICORN_WORKERS} --access-logfile - --graceful-timeout 30 --timeout 60"]
+CMD ["sh", "-c", "exec gunicorn config.wsgi:application --bind 0.0.0.0:${PORT} --workers ${GUNICORN_WORKERS:-2} --worker-class gthread --threads ${GUNICORN_THREADS:-4} --access-logfile - --graceful-timeout 30 --timeout 60"]
