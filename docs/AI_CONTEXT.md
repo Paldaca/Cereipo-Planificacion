@@ -20,7 +20,7 @@
 
 ## 3. Stack
 
-Python 3.12 · Django 6.1 · DRF · PostgreSQL (`cereipo_planificacion` con RLS `D-27`) · Redis (DB `4`, `D-31`) · `cereipo-sso` (`v0.5.0` en `requirements.txt`) · `openpyxl` · React 19 + Vite (`@cereipo/embed`, `@cereipo/ui`). Puertos: API **8103**, web **5193**, Docker **8054**.
+Python 3.12 · Django 6.1 · DRF · PostgreSQL (`cereipo_planificacion` con RLS `D-27`) · Redis (DB `4`, `D-31`) · `cereipo-sso` (`v0.6.4` en `requirements.txt`) · `openpyxl` · React 19 + Vite (`@cereipo/embed`, `@cereipo/ui`). Puertos: API **8103**, web **5193**, Docker **8054**.
 
 ## 4. Arquitectura modular (`D-19`) e invariantes
 
