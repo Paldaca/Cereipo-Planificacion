@@ -3,7 +3,7 @@ import { useCereipoEmbed } from '@cereipo/embed'
 
 import PanelAdministracion from './administracion/PanelAdministracion'
 import { proyectoDeRuta, rutaPanel } from './administracion/configuracion'
-import NavegacionDemo, { type VistaPlanificacion } from './components/NavegacionDemo'
+import { type VistaPlanificacion } from './components/NavegacionDemo'
 import {
   CORTES_INICIALES,
   ESTADOS_FEED_INICIALES,
@@ -20,7 +20,7 @@ import {
   type RolDemo,
   type VersionLineaBaseDemo,
 } from './datosDemo'
-import { contenedorActual, useEstadoApp } from './estadoApp'
+import { useEstadoApp } from './estadoApp'
 import DashboardPage from './pages/DashboardPage'
 import FuenteDocumentalPage from './pages/FuenteDocumentalPage'
 import LineaBasePage from './pages/LineaBasePage'
@@ -60,7 +60,6 @@ export default function App() {
   const [ruta, setRuta] = useState(() => window.location.pathname)
   const [proyectoContexto, setProyectoContexto] = useState<string | null>(null)
   const { salud: carga, identidad } = useEstadoApp()
-  const contenedor = useMemo(contenedorActual, [])
 
   // Estado interactivo del prototipo F12 con números demo
   // (sin selectores en el topbar: valores fijos hasta la Etapa 4)
@@ -281,17 +280,11 @@ export default function App() {
   }
 
   if (identidad.tipo === 'cargando' && !proyectoRuta) {
-    return (
-      <div className="app-shell">
-        <NavegacionDemo dentroDelShell={contenedor.dentro} />
-      </div>
-    )
+    return <div className="app-shell" />
   }
 
   return (
     <div className="app-shell">
-      <NavegacionDemo dentroDelShell={contenedor.dentro} />
-
       {vista === 'dashboard' && (
         <DashboardPage
           proyecto={proyectoInfo}
