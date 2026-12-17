@@ -10,7 +10,8 @@
 FROM node:22-alpine AS web
 WORKDIR /web
 COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
-RUN npm ci --no-audit --no-fund
+RUN --mount=type=secret,id=kit_token \
+    NODE_AUTH_TOKEN="$(cat /run/secrets/kit_token)" npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
